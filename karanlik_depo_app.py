@@ -15,95 +15,23 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-st.markdown("""
-<style>
-    .stApp {
-        background-color: #0B0F19;
-        color: #E2E8F0;
-        font-family: 'Inter', 'Segoe UI', sans-serif;
-    }
-    section[data-testid="stSidebar"] {
-        background-color: #111827;
-        border-right: 1px solid #1E293B;
-    }
-    .hero-banner {
-        background: linear-gradient(135deg, #1E293B 0%, #0F172A 55%, #064E3B 100%);
-        border: 1px solid #334155;
-        border-left: 6px solid #10B981;
-        border-radius: 12px;
-        padding: 20px 26px;
-        margin-bottom: 18px;
-        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
-    }
-    .hero-title {
-        font-size: 24px;
-        font-weight: 800;
-        color: #F8FAFC;
-        margin: 0;
-    }
-    .hero-sub {
-        font-size: 14px;
-        color: #CBD5E1;
-        margin-top: 6px;
-    }
-    .badge {
-        display: inline-block;
-        background-color: rgba(16, 185, 129, 0.16);
-        color: #34D399;
-        border: 1px solid rgba(16, 185, 129, 0.45);
-        padding: 3px 10px;
-        border-radius: 999px;
-        font-size: 12px;
-        font-weight: 600;
-        margin-right: 8px;
-        margin-top: 8px;
-    }
-    .badge-orange {
-        display: inline-block;
-        background-color: rgba(249, 115, 22, 0.16);
-        color: #FB923C;
-        border: 1px solid rgba(249, 115, 22, 0.45);
-        padding: 3px 10px;
-        border-radius: 999px;
-        font-size: 12px;
-        font-weight: 600;
-        margin-right: 8px;
-        margin-top: 8px;
-    }
-    .kpi-card {
-        background-color: #131B2E;
-        border: 1px solid #1E293B;
-        border-top: 3px solid #38BDF8;
-        border-radius: 10px;
-        padding: 15px 18px;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-    }
-    .kpi-title {
-        font-size: 11px;
-        text-transform: uppercase;
-        letter-spacing: 0.6px;
-        color: #94A3B8;
-        margin-bottom: 5px;
-    }
-    .kpi-value {
-        font-size: 22px;
-        font-weight: 700;
-        color: #F8FAFC;
-    }
-    .kpi-delta {
-        font-size: 12px;
-        color: #34D399;
-        margin-top: 4px;
-    }
-    div[role="radiogroup"] {
-        background-color: #111827;
-        padding: 8px 12px;
-        border-radius: 10px;
-        border: 1px solid #1E293B;
-        gap: 10px;
-    }
-</style>
-""", unsafe_allow_html=True)
+CSS_STYLE = (
+    "<style>"
+    ".stApp { background-color: #0B0F19; color: #E2E8F0; font-family: 'Inter', 'Segoe UI', sans-serif; }"
+    "section[data-testid='stSidebar'] { background-color: #111827; border-right: 1px solid #1E293B; }"
+    ".hero-banner { background: linear-gradient(135deg, #1E293B 0%, #0F172A 55%, #064E3B 100%); border: 1px solid #334155; border-left: 6px solid #10B981; border-radius: 12px; padding: 20px 26px; margin-bottom: 18px; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45); }"
+    ".hero-title { font-size: 24px; font-weight: 800; color: #F8FAFC; margin: 0; }"
+    ".hero-sub { font-size: 14px; color: #CBD5E1; margin-top: 6px; }"
+    ".badge { display: inline-block; background-color: rgba(16, 185, 129, 0.16); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.45); padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; margin-right: 8px; margin-top: 8px; }"
+    ".badge-orange { display: inline-block; background-color: rgba(249, 115, 22, 0.16); color: #FB923C; border: 1px solid rgba(249, 115, 22, 0.45); padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; margin-right: 8px; margin-top: 8px; }"
+    ".kpi-card { background-color: #131B2E; border: 1px solid #1E293B; border-top: 3px solid #38BDF8; border-radius: 10px; padding: 15px 18px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }"
+    ".kpi-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: #94A3B8; margin-bottom: 5px; }"
+    ".kpi-value { font-size: 22px; font-weight: 700; color: #F8FAFC; }"
+    ".kpi-delta { font-size: 12px; color: #34D399; margin-top: 4px; }"
+    "div[role='radiogroup'] { background-color: #111827; padding: 8px 12px; border-radius: 10px; border: 1px solid #1E293B; gap: 10px; }"
+    "</style>"
+)
+st.markdown(CSS_STYLE, unsafe_allow_html=True)
 
 # ==============================================================================
 # 2. AKILLI SÜTUN VE SATIR TEMİZLEYİCİ
@@ -246,30 +174,4 @@ with st.sidebar:
             "High-Bay Stacker Crane + Multi-Deep Shuttle",
             "Kübik Depolama Sistemi (AutoStore / Cube AS/RS)",
             "4-Yönlü Palet Mekik Sistemi (4-Way Pallet Shuttle AS/RS)",
-            "Miniload AS/RS (Yüksek Hızlı Kutu & KLT Vinci)",
-            "Goods-to-Person AMR / Kiva Mobil Raf Sistemi",
-            "Dikey Kaldırma Modülü (VLM) & Yatay Karusel",
-            "VNA Dar Koridor + Mekikli Raf (Yarı Otomatik)"
-        ]
-    )
-    koridor_sayisi = st.slider("Koridor / Blok / Modül Sayısı", 2, 10, 4)
-    kolon_sayisi = st.slider("Koridor Başına Kolon (Bay)", 6, 24, 12)
-    kat_sayisi = st.slider("Raf Kat Sayısı (Tier)", 4, 14, 6 if is_brownfield else 7)
-
-    alpha_enerji = st.slider("Yeşil Enerji Tasarrufu Ağırlığı (α)", 0.0, 1.0, 0.65, 0.05)
-    beta_zaman = round(1.0 - alpha_enerji, 2)
-    st.caption(f"Çevrim Süresi Verimlilik Ağırlığı (β): **{beta_zaman}**")
-
-# ==============================================================================
-# 4. MERKEZİ MÜHENDİSLİK, YEŞİL DEPO VE SÜRDÜRÜLEBİLİRLİK MOTORU
-# ==============================================================================
-senaryo_etiketi = "Brownfield (Sürdürülebilir Dönüşüm)" if is_brownfield else "Greenfield (Sıfırdan Kurulum)"
-st.markdown(f"""
-<div class="hero-banner">
-    <div class="hero-title">🏭 NEXUS-AS/RS | Verimli, Yeşil & Sürdürülebilir Karanlık Depo Platformu</div>
-    <div class="hero-sub">Operasyonel Verimlilik, Yeşil Lojistik (Enerji & Karbon Minimizasyonu) ve Döngüsel Tesis Dönüşümü Karar Destek Sistemi</div>
-    <div>
-        <span class="badge">🌱 Yeşil Depo & CO₂ Azaltımı</span>
-        <span class="badge">♻️ {senaryo_etiketi}</span>
-        <span class="badge-orange">⚡ Çift Amaçlı MILP (Enerji–Zaman)</span>
-        <span class="badge-orange">🧊 7 Farklı Global AS/RS
+            "Miniload AS/RS (Yüksek Hızlı Kutu
