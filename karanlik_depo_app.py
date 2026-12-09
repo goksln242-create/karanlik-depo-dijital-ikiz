@@ -112,7 +112,11 @@ def standardize_columns(df):
     df = df.copy()
     col_map = {}
     for c in df.columns:
-        cl = str(c).lower().replace("ı", "i").replace("ü", "u").replace("ö", "o").replace("ş", "s").replace("ğ", "g").replace("ç", "c")
+        cl = (
+            str(c).lower()
+            .replace("ı", "i").replace("ü", "u").replace("ö", "o")
+            .replace("ş", "s").replace("ğ", "g").replace("ç", "c")
+        )
         if "sku" in cl or "kod" in cl:
             col_map[c] = "SKU_Kodu"
         elif "urun" in cl or "ad" in cl or "malzeme" in cl or "tanim" in cl:
@@ -135,7 +139,9 @@ def standardize_columns(df):
     df = df.loc[:, ~df.columns.duplicated()]
 
     if "SKU_Kodu" in df.columns:
-        df = df[~df["SKU_Kodu"].astype(str).str.contains("SKU Kodu|Konsol Raf|None|nan", case=False, na=True)].reset_index(drop=True)
+        df = df[
+            ~df["SKU_Kodu"].astype(str).str.contains("SKU Kodu|Konsol Raf|None|nan", case=False, na=True)
+        ].reset_index(drop=True)
 
     n = max(1, len(df))
     defaults = {
@@ -182,8 +188,10 @@ def load_default_data():
     uzunluk = np.random.choice([40, 60, 80, 120, 315, 340], size=n_sku, p=[0.25, 0.30, 0.25, 0.12, 0.04, 0.04])
     genislik = np.where(uzunluk > 300, 30, np.random.choice([30, 40, 80], size=n_sku))
     yukseklik = np.random.choice([20, 30, 45, 70], size=n_sku)
-    net_agirlik = np.where(uzunluk > 300, np.random.uniform(45, 140, n_sku),
-                  np.where(genislik == 80, np.random.uniform(180, 750, n_sku), np.random.uniform(4, 42, n_sku)))
+    net_agirlik = np.where(
+        uzunluk > 300, np.random.uniform(45, 140, n_sku),
+        np.where(genislik == 80, np.random.uniform(180, 750, n_sku), np.random.uniform(4, 42, n_sku))
+    )
     gunluk_siparis = np.round(np.random.pareto(1.4, size=n_sku) * 18 + 2).astype(int)
     stok_adedi = np.random.randint(15, 220, size=n_sku)
 
@@ -264,51 +272,4 @@ st.markdown(f"""
         <span class="badge">🌱 Yeşil Depo & CO₂ Azaltımı</span>
         <span class="badge">♻️ {senaryo_etiketi}</span>
         <span class="badge-orange">⚡ Çift Amaçlı MILP (Enerji–Zaman)</span>
-        <span class="badge-orange">🧊 7 Farklı Global AS/RS Mimarisi</span>
-    </div>
-</div>
-""", unsafe_allow_html=True)
-
-if "sku_df" not in st.session_state:
-    st.session_state.sku_df = load_default_data()
-
-df_raw = standardize_columns(st.session_state.sku_df)
-
-# Bauer-Dey >300 cm Out-of-Gauge (OOG) Ayrımı
-df_raw["OOG_Durum"] = np.where(df_raw["Uzunluk_cm"] > 300, "Konsol Raf (>300 cm)", "Otomatik Sistem İçi")
-df_raw["Tasiyici_Tipi"] = np.where(
-    df_raw["Uzunluk_cm"] > 300, "Uzun Yük Konsol (4-Yönlü Sideloader)",
-    np.where(df_raw["Net_Agirlik_kg"] > 45, "Euro Palet (120x80)", "KLT / Küp Kasa (60x40)")
-)
-df_raw["Dara_kg"] = np.where(df_raw["Tasiyici_Tipi"].str.contains("Euro"), 25.0,
-                    np.where(df_raw["Tasiyici_Tipi"].str.contains("KLT"), 3.2, 40.0))
-df_raw["Brut_Agirlik_kg"] = np.round(df_raw["Net_Agirlik_kg"] + df_raw["Dara_kg"], 1)
-
-# ABC-Pareto Analizi
-df_raw = df_raw.sort_values(by="Gunluk_Siparis", ascending=False).reset_index(drop=True)
-toplam_sip = max(1, df_raw["Gunluk_Siparis"].sum())
-df_raw["Kumulatif_Yuzde"] = (df_raw["Gunluk_Siparis"].cumsum() / toplam_sip) * 100
-df_raw["ABC_Sinifi"] = np.where(df_raw["Kumulatif_Yuzde"] <= 80, "A (Hızlı)",
-                       np.where(df_raw["Kumulatif_Yuzde"] <= 95, "B (Orta)", "C (Yavaş)"))
-
-# Akıllı Sistem Seçim Kararı (7 Teknoloji Arasından)
-agir_palet_orani = (df_raw["Tasiyici_Tipi"].str.contains("Euro")).mean()
-klt_orani = (df_raw["Tasiyici_Tipi"].str.contains("KLT")).mean()
-oog_sayisi = int((df_raw["OOG_Durum"] == "Konsol Raf (>300 cm)").sum())
-
-if "Otomatik Seç" in mimari_secim:
-    if butce_eur < 550000 and tesis_alani_m2 <= 1200:
-        aktif_teknoloji = "Dikey Kaldırma Modülü (VLM) & Yatay Karusel"
-        secim_gerekcesi = f"[{senaryo_etiketi}] Düşük bütçe ({butce_eur:,.0f} €) ve dar taban alanında ({tesis_alani_m2} m²) dikey hacmi maksimum kullanan VLM kule sistemi seçildi."
-    elif butce_eur < 900000:
-        aktif_teknoloji = "VNA Dar Koridor + Mekikli Raf (Yarı Otomatik)"
-        secim_gerekcesi = f"[{senaryo_etiketi}] Girilen {butce_eur:,.0f} € bütçe sınırı altında maksimum palet yoğunluğu için Radio Shuttle + VNA Dar Koridor forklift mimarisi seçildi."
-    elif is_brownfield and tavan_yuksekligi_m <= 10 and klt_orani >= 0.45:
-        aktif_teknoloji = "Goods-to-Person AMR / Kiva Mobil Raf Sistemi"
-        secim_gerekcesi = f"[{senaryo_etiketi}] Alçak tavanlı ({tavan_yuksekligi_m}m) mevcut depo dönüşümünde zemin ankrajı gerektirmeyen esnek AMR mobil raf sistemi seçildi."
-    elif klt_orani > 0.65 and tavan_yuksekligi_m <= 13:
-        aktif_teknoloji = "Kübik Depolama Sistemi (AutoStore / Cube AS/RS)"
-        secim_gerekcesi = f"[{senaryo_etiketi}] Ürünlerin %{klt_orani*100:.0f}'i KLT kutu formunda olduğu için koridorsuz yüksek yoğunluklu Kübik AS/RS seçildi."
-    elif klt_orani > 0.55 and tavan_yuksekligi_m > 13:
-        aktif_teknoloji = "Miniload AS/RS (Yüksek Hızlı Kutu & KLT Vinci)"
-        secim_gerekcesi = f"[{senaryo_etiketi}] Yüksek tavan ({tavan_yuksekligi_m}m) ve kut
+        <span class="badge-orange">🧊 7 Farklı Global AS/RS
