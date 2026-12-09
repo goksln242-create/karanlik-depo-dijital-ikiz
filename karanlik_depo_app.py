@@ -297,34 +297,26 @@ with tab2:
     ozet_col1, ozet_col2 = st.columns(2)
     with ozet_col1:
         st.info(
-            "**1. Bina Yüksekliğinden Maksimum Alan Kazancı**
-
-"
+            f"**1. Bina Yüksekliğinden Maksimum Alan Kazancı**\n\n"
             f"Depo tavan yüksekliğiniz (**{tavan_yukseklik} m**) klasik raflar için fazla yüksek. "
-            "Koridor boşluklarını ortadan kaldıran dikey robotik mimari ile aynı taban alanında "
-            "**%90'a varan hacim verimliliği** sağlıyoruz."
+            f"Koridor boşluklarını ortadan kaldıran dikey robotik mimari ile aynı taban alanında "
+            f"**%90'a varan hacim verimliliği** sağlıyoruz."
         )
         st.info(
-            "**2. Standart Dışı Uzun Ürünlere Özel Çözüm**
-
-"
+            f"**2. Standart Dışı Uzun Ürünlere Özel Çözüm**\n\n"
             f"Portföyünüzdeki 3 metreden uzun (**{uzun_sku_sayisi} çeşit**) özel ürünlerin ana otomasyon "
-            "hattını kilitlememesi için, bu ürünleri ayrı bir **Konsol Raf (Cantilever)** bölgesinde güvenle depolayıp yönetiyoruz."
+            f"hattını kilitlememesi için, bu ürünleri ayrı bir **Konsol Raf (Cantilever)** bölgesinde güvenle depolayıp yönetiyoruz."
         )
 
     with ozet_col2:
         st.success(
-            "**3. Yüksek Hız ve Ağır Yük Dengesi**
-
-"
+            f"**3. Yüksek Hız ve Ağır Yük Dengesi**\n\n"
             f"Günlük yüksek sevkiyat hızınıza (**{gunluk_siparis_hedefi:,} ünite/gün**) ve ağır palet yapınıza (**{max_agirlik:.1f} kg'a kadar**) "
-            "klasik forkliftler yetişemez. Seçilen otomasyon mimarisi, tıkanma yaşatmadan tüm siparişleri vardiya içinde eritir."
+            f"klasik forkliftler yetişemez. Seçilen otomasyon mimarisi, tıkanma yaşatmadan tüm siparişleri vardiya içinde eritir."
         )
         st.success(
-            "**4. Faturada Doğrudan Elektrik Tasarrufu**
-
-"
-            "Karanlık depo (insansız) çalışma prensibiyle aydınlatma giderlerini sıfırlıyor, "
+            f"**4. Faturada Doğrudan Elektrik Tasarrufu**\n\n"
+            f"Karanlık depo (insansız) çalışma prensibiyle aydınlatma giderlerini sıfırlıyor, "
             f"robotların frenleme enerjisini geri kazanarak toplam elektrik tüketiminizde **%{tasarruf_orani:.1f}** net tasarruf sağlıyoruz."
         )
 
