@@ -9,7 +9,7 @@ import io
 # 1. SAYFA YAPILANDIRMASI VE KOYU ENDÜSTRİYEL TEMA (DARK SAAS UI)
 # ==============================================================================
 st.set_page_config(
-    page_title="NEXUS-AS/RS | Yeşil & Sürdürülebilir Karanlık Depo Platformu",
+    page_title="Akıllı Karanlık Depo Karar Destek & 3B Dijital İkiz Platformu",
     page_icon="🏭",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -195,7 +195,7 @@ senaryo_etiketi = "Brownfield (Sürdürülebilir Dönüşüm)" if is_brownfield 
 
 banner_html = (
     "<div class='hero-banner'>"
-    "<div class='hero-title'>🏭 NEXUS-AS/RS | Verimli, Yeşil & Sürdürülebilir Karanlık Depo Platformu</div>"
+    "<div class='hero-title'>🏭 Akıllı Karanlık Depo Karar Destek & 3B Dijital İkiz Platformu</div>"
     "<div class='hero-sub'>Operasyonel Verimlilik, Yeşil Lojistik (Enerji & Karbon Minimizasyonu) ve Döngüsel Tesis Dönüşümü Karar Destek Sistemi</div>"
     "<div>"
     "<span class='badge'>🌱 Yeşil Depo & CO₂ Azaltımı</span>"
