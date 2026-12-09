@@ -83,7 +83,6 @@ st.markdown("""
         color: #34D399;
         margin-top: 4px;
     }
-    /* Yatay Navigasyon Menüsü Stili */
     div[role="radiogroup"] {
         background-color: #111827;
         padding: 8px 12px;
@@ -123,7 +122,6 @@ def standardize_columns(df):
     df = df.rename(columns=col_map)
     df = df.loc[:, ~df.columns.duplicated()]
 
-    # Başlık tekrarı veya açıklama satırlarını temizle
     if "SKU_Kodu" in df.columns:
         df = df[~df["SKU_Kodu"].astype(str).str.contains("SKU Kodu|Konsol Raf|None|nan", case=False, na=True)].reset_index(drop=True)
 
@@ -189,10 +187,19 @@ def load_default_data():
     })
 
 # ==============================================================================
-# 3. SOL MENÜ: MÜŞTERİ BÜTÇE, TESİS ALANI VE MÜHENDİSLİK PARAMETRELERİ
+# 3. SOL MENÜ: KURULUM SENARYOSU (GREENFIELD vs BROWNFIELD) VE PARAMETRELER
 # ==============================================================================
 with st.sidebar:
-    st.markdown("### ⚙️ Müşteri & Tesis Parametreleri")
+    st.markdown("### 🏗️ Proje & Kurulum Senaryosu")
+    kurulum_senaryosu = st.radio(
+        "Kurulum Tipi Seçin:",
+        [
+            "1. Sıfırdan Kurulum (Greenfield)",
+            "2. Mevcut Depo Yenileme (Brownfield)"
+        ]
+    )
+    is_brownfield = "Brownfield" in kurulum_senaryosu
+
     para_birimi = st.radio("Para Birimi", ["EUR (€)", "TRY (₺)"], horizontal=True)
     kur = 1.0 if para_birimi == "EUR (€)" else 38.5
     sembol = "€" if para_birimi == "EUR (€)" else "₺"
@@ -201,17 +208,17 @@ with st.sidebar:
         f"Toplam Yatırım Bütçesi ({sembol})",
         min_value=100000,
         max_value=50000000,
-        value=int(1850000 * kur),
+        value=int((1450000 if is_brownfield else 1850000) * kur),
         step=int(50000 * kur)
     )
     butce_eur = butce_raw / kur
 
-    tesis_alani_m2 = st.slider("Mevcut Depo Taban Alanı (m²)", 500, 15000, 2400, step=100)
-    tavan_yuksekligi_m = st.slider("Tavan Yüksekliği (m)", 6, 28, 16, step=1)
+    tesis_alani_m2 = st.slider("Mevcut / Planlanan Depo Alanı (m²)", 500, 15000, 2400, step=100)
+    tavan_yuksekligi_m = st.slider("Tavan Yüksekliği (m)", 6, 28, 12 if is_brownfield else 16, step=1)
     vardiya_sayisi = st.selectbox("Günlük Çalışma Vardiyası", [1, 2, 3], index=2)
 
     st.markdown("---")
-    st.markdown("### 🏗️ Depo Yerleşim & Optimizasyon")
+    st.markdown("### ⚙️ Depo Yerleşim & Optimizasyon")
     mimari_secim = st.selectbox(
         "Depolama Teknolojisi (Otomatik / Manuel)",
         [
@@ -223,24 +230,25 @@ with st.sidebar:
     )
     koridor_sayisi = st.slider("Koridor / Blok Sayısı", 2, 10, 4)
     kolon_sayisi = st.slider("Koridor Başına Kolon (Bay)", 6, 24, 12)
-    kat_sayisi = st.slider("Raf Kat Sayısı (Tier)", 4, 14, 7)
+    kat_sayisi = st.slider("Raf Kat Sayısı (Tier)", 4, 14, 6 if is_brownfield else 7)
 
     alpha_enerji = st.slider("Enerji Tasarrufu Ağırlığı (α)", 0.0, 1.0, 0.65, 0.05)
     beta_zaman = round(1.0 - alpha_enerji, 2)
     st.caption(f"Çevrim Süresi Ağırlığı (β): **{beta_zaman}**")
 
 # ==============================================================================
-# 4. MERKEZİ MÜHENDİSLİK HESAPLAMA MOTORU (TÜM MODÜLLER İÇİN GLOBAL)
+# 4. MERKEZİ MÜHENDİSLİK HESAPLAMA MOTORU
 # ==============================================================================
-st.markdown("""
+senaryo_etiketi = "Brownfield (Mevcut Depo Dönüşümü)" if is_brownfield else "Greenfield (Sıfırdan Tesis Kurulumu)"
+st.markdown(f"""
 <div class="hero-banner">
     <div class="hero-title">🏭 NEXUS-AS/RS | Anahtar Teslim Karanlık Depo & 3B Dijital İkiz Platformu</div>
-    <div class="hero-sub">Deterministik Yöneylem Araştırması, Bütçe Kısıtlı Ekipman Mühendisliği (CAPEX/BOM) ve Hareketli 3B Tesis Simülasyonu</div>
+    <div class="hero-sub">Aktif Mod: <b>{senaryo_etiketi}</b> — Deterministik Yöneylem Araştırması, CAPEX/BOM Mühendisliği ve Hareketli 3B Simülasyon</div>
     <div>
+        <span class="badge">{senaryo_etiketi}</span>
         <span class="badge">Bauer-Dey Kısıt Filtresi</span>
         <span class="badge">Çift Amaçlı MILP (Enerji–Zaman)</span>
         <span class="badge">Dinamik 3B Ekipman Fiziği</span>
-        <span class="badge">Anahtar Teslim CAPEX & ROI</span>
     </div>
 </div>
 """, unsafe_allow_html=True)
@@ -275,28 +283,35 @@ oog_sayisi = int((df_raw["OOG_Durum"] == "Konsol Raf (>300 cm)").sum())
 if mimari_secim == "Otomatik Seç (Veri + Bütçe Odaklı)":
     if butce_eur < 900000:
         aktif_teknoloji = "VNA Dar Koridor + Mekikli Raf (Yarı Otomatik)"
-        secim_gerekcesi = f"Girilen {butce_eur:,.0f} € bütçe sınırı altında maksimum palet yoğunluğu için Radio Shuttle + VNA Dar Koridor forklift mimarisi seçildi."
-    elif klt_orani > 0.65 and tavan_yuksekligi_m <= 12:
+        secim_gerekcesi = f"[{senaryo_etiketi}] Girilen {butce_eur:,.0f} € bütçe sınırı altında maksimum palet yoğunluğu için Radio Shuttle + VNA Dar Koridor forklift mimarisi seçildi."
+    elif klt_orani > 0.65 and tavan_yuksekligi_m <= 13:
         aktif_teknoloji = "Kübik Depolama Sistemi (AutoStore / Cube AS/RS)"
-        secim_gerekcesi = f"Ürünlerin %{klt_orani*100:.0f}'i hafif/orta ağırlıklı KLT kutu formunda olduğu ve tavan yüksekliği ({tavan_yuksekligi_m}m) uygun olduğu için koridorsuz yüksek yoğunluklu Kübik AS/RS seçildi."
+        secim_gerekcesi = f"[{senaryo_etiketi}] Ürünlerin %{klt_orani*100:.0f}'i KLT kutu formunda olduğu ve mevcut {tavan_yuksekligi_m}m tavan yüksekliğine tam uyum sağladığı için Kübik AS/RS seçildi."
     else:
         aktif_teknoloji = "High-Bay Stacker Crane + Multi-Deep Shuttle"
-        secim_gerekcesi = f"Ağır endüstriyel palet oranı (%{agir_palet_orani*100:.0f}), {tavan_yuksekligi_m}m tavan yüksekliği ve 3 vardiya karanlık depo hedefi için High-Bay Stacker Crane + Shuttle hibrit mimarisi seçildi."
+        secim_gerekcesi = f"[{senaryo_etiketi}] Ağır palet oranı (%{agir_palet_orani*100:.0f}), {tavan_yuksekligi_m}m tavan yüksekliği ve karanlık depo hedefi için High-Bay Stacker Crane + Shuttle hibrit mimarisi seçildi."
 else:
     aktif_teknoloji = mimari_secim
-    secim_gerekcesi = "Kullanıcı tarafından doğrudan belirlenen endüstriyel depo mimarisi aktif edildi."
+    secim_gerekcesi = f"[{senaryo_etiketi}] Kullanıcı tarafından seçilen endüstriyel depo mimarisi aktif edildi."
 
 toplam_kapasite = koridor_sayisi * kolon_sayisi * kat_sayisi * (2 if "Stacker" in aktif_teknoloji else 1)
 enerji_tasarrufu_pct = round(18.5 + alpha_enerji * 28.2, 1)
 gunluk_sevkiyat = int(df_raw["Gunluk_Siparis"].sum())
 
-# Global BOM ve Maliyet Hesabı (Sekme 4 ve Sekme 5 ortak kullanır)
+# Fiziksel Kısıt Kontrolü (Özellikle Brownfield mevcut bina yüksekliği için)
+gerekli_yukseklik_m = round(kat_sayisi * 1.65 + 1.8, 1)
+bina_uyum_uyarisi = gerekli_yukseklik_m > tavan_yuksekligi_m
+
+# Global BOM ve Maliyet Hesabı (Greenfield vs Brownfield Farklılaştırılmış)
 konveyor_metre = int(koridor_sayisi * 14 + 35)
 amr_sayisi = max(2, int(np.ceil(gunluk_sevkiyat / 180))) if "VNA" not in aktif_teknoloji else 0
 forklift_sayisi = 1 if oog_sayisi > 0 else 0
 if "VNA" in aktif_teknoloji:
     forklift_sayisi += koridor_sayisi
 sarj_istasyonu_sayisi = max(2, int(np.ceil((amr_sayisi + forklift_sayisi) / 2)))
+
+zemin_birim_eur = 18 if is_brownfield else 48          # Brownfield: mevcut beton üzerine sadece lokal epoksi tamiri
+sprinkler_birim_eur = 14 if is_brownfield else 32      # Brownfield: mevcut tavan hattına raf içi ekleme
 
 kalemler_eur = [
     ("1. Ana Raf Konstrüksiyonu (Çelik & Ankraj)", f"{toplam_kapasite} Göz", 185 if "High-Bay" in aktif_teknoloji else 130, toplam_kapasite),
@@ -306,11 +321,15 @@ kalemler_eur = [
     ("5. Otonom AMR Filosu / VNA & 4-Yönlü Sideloader Forklift", f"{amr_sayisi + forklift_sayisi} Araç", 46000, amr_sayisi + forklift_sayisi),
     ("6. Lityum-İyon Fırsat Şarjı & Yangın Yalıtımlı Şarj Odası", f"{sarj_istasyonu_sayisi} İstasyon + Oda", 14500, sarj_istasyonu_sayisi),
     ("7. Rejeneratif Enerji Geri Kazanım & UPS Güç Ünitesi", "1 Sistem", 38000, 1),
-    ("8. Lazer Şaplı (FF/FL) Endüstriyel Epoksi Zemin Kaplaması", f"{tesis_alani_m2} m²", 48, tesis_alani_m2),
-    ("9. Güvenlik Çitleri, Işık Perdeleri & Raf İçi Sprinkler", f"{tesis_alani_m2} m²", 32, tesis_alani_m2),
+    ("8. Endüstriyel Epoksi Zemin Kaplaması (Lazer Şap / Tamir)", f"{tesis_alani_m2} m²", zemin_birim_eur, tesis_alani_m2),
+    ("9. Güvenlik Çitleri, Işık Perdeleri & Raf İçi Sprinkler", f"{tesis_alani_m2} m²", sprinkler_birim_eur, tesis_alani_m2),
     ("10. >300 cm Konsol Raf (Cantilever) Modülleri", f"{max(1, oog_sayisi)} Modül", 3200, max(1, oog_sayisi)),
     ("11. WMS / WCS Depo Kontrol Yazılımı & SAP Entegrasyonu", "1 Lisans Paketi", 85000, 1),
 ]
+
+if is_brownfield:
+    kalemler_eur.append(("12. Mevcut Raf Demontaj & Fazlı Geçiş İşçiliği (Brownfield)", f"{tesis_alani_m2} m²", 12, tesis_alani_m2))
+    kalemler_eur.append(("13. Eski Raf & Ekipman Hurda/İkinci El Geri Kazanımı (-)", "1 Paket İndirim", -65000, 1))
 
 bom_rows = []
 toplam_maliyet_eur = 0.0
@@ -326,6 +345,13 @@ for kalem, miktar_str, birim_eur, adet in kalemler_eur:
 df_bom = pd.DataFrame(bom_rows)
 toplam_maliyet_yerel = toplam_maliyet_eur * kur
 fark_yerel = butce_raw - toplam_maliyet_yerel
+
+if bina_uyum_uyarisi:
+    st.error(
+        f"⚠️ **Bina Yükseklik Kısıtı Uyarısı ({senaryo_etiketi}):** Seçilen {kat_sayisi} raf katı için gereken minimum net yükseklik "
+        f"**{gerekli_yukseklik_m} m**, ancak mevcut/tanımlı tavan yüksekliği **{tavan_yuksekligi_m} m**. "
+        f"{'Mevcut binada tavan yükseltilemeyeceği için raf kat sayısını düşürün veya Kübik Depolama sistemine geçin.' if is_brownfield else 'Sıfırdan binada tavan yüksekliğini artırın.'}"
+    )
 
 # Üst KPI Özet Şeridi
 c1, c2, c3, c4 = st.columns(4)
@@ -361,7 +387,7 @@ with c4:
 st.write("")
 
 # ==============================================================================
-# 5. YILDIRIM HIZINDA ÇALIŞAN YATAY MODÜL NAVİGASYONU
+# 5. YATAY MODÜL NAVİGASYONU
 # ==============================================================================
 aktif_sayfa = st.radio(
     "Modül Seçimi:",
@@ -428,7 +454,7 @@ elif aktif_sayfa == "🧠 2. Teknoloji & Ekipman Seçimi":
             {
                 "Bölge / Akış": "Ana Depolama Çekirdeği",
                 "Seçilen Ekipman": aktif_teknoloji,
-                "Mühendislik Gerekçesi": f"Tavan {tavan_yuksekligi_m}m, max yük {df_raw['Brut_Agirlik_kg'].max()} kg."
+                "Mühendislik Gerekçesi": f"{senaryo_etiketi} | Tavan {tavan_yuksekligi_m}m, max yük {df_raw['Brut_Agirlik_kg'].max()} kg."
             },
             {
                 "Bölge / Akış": "Yatay Palet & Kutu Transferi",
@@ -457,7 +483,7 @@ elif aktif_sayfa == "🧠 2. Teknoloji & Ekipman Seçimi":
 # SAYFA 3: TEKNOLOJİYE GÖRE DEĞİŞEN HAREKETLİ 3B DİJİTAL İKİZ
 # ------------------------------------------------------------------------------
 elif aktif_sayfa == "🧊 3. Hareketli 3B Dijital İkiz":
-    st.subheader(f"Canlı 3B Tesis Dijital İkizi — {aktif_teknoloji}")
+    st.subheader(f"Canlı 3B Tesis Dijital İkizi — {aktif_teknoloji} ({senaryo_etiketi})")
     st.caption("Sol alttaki '▶️ Canlı Operasyonu Başlat' butonuna basarak vinçlerin, küp robotlarının ve AMR araçlarının tesis içindeki hareketini izleyebilirsiniz.")
 
     sku_havuzu = df_raw[df_raw["OOG_Durum"] == "Otomatik Sistem İçi"].reset_index(drop=True)
@@ -640,13 +666,18 @@ elif aktif_sayfa == "🧊 3. Hareketli 3B Dijital İkiz":
     st.plotly_chart(fig3d, use_container_width=True)
 
 # ------------------------------------------------------------------------------
-# SAYFA 4: EN KÜÇÜK DETAYINA KADAR ANAHTAR TESLİM MALİYET & ŞARJ REÇETESİ (BOM)
+# SAYFA 4: ANAHTAR TESLİM MALİYET & ŞARJ REÇETESİ (BOM)
 # ------------------------------------------------------------------------------
 elif aktif_sayfa == "💰 4. Anahtar Teslim Maliyet & Şarj BOM":
-    st.subheader(f"Anahtar Teslim Depo Yatırım & Ekipman Reçetesi ({sembol})")
+    st.subheader(f"Anahtar Teslim Yatırım & Ekipman Reçetesi — {senaryo_etiketi} ({sembol})")
+
+    if is_brownfield:
+        st.info("ℹ️ **Brownfield (Mevcut Depo Yenileme) Modu Aktif:** Mevcut beton zemin ve ana yangın tesisatı korunduğu için altyapı maliyetlerinde indirim uygulanmış, eski raf demontajı ve hurda geri kazanım bedeli reçeteye dahil edilmiştir.")
+    else:
+        st.info("ℹ️ **Greenfield (Sıfırdan Kurulum) Modu Aktif:** Lazer şaplı (FF/FL) zemin kaplaması, ana yangın tesisatı ve tüm çelik konstrüksiyon sıfırdan tesis kurulumuna göre hesaplanmıştır.")
 
     col_b1, col_b2, col_b3 = st.columns(3)
-    col_b1.metric("Toplam Anahtar Teslim Kurulum Maliyeti", f"{toplam_maliyet_yerel:,.0f} {sembol}")
+    col_b1.metric("Toplam Kurulum Maliyeti (CAPEX)", f"{toplam_maliyet_yerel:,.0f} {sembol}")
     col_b2.metric("Müşteri Bütçesi", f"{butce_raw:,.0f} {sembol}")
     col_b3.metric(
         "Bütçe Durumu / Kalan Pay",
@@ -671,7 +702,7 @@ elif aktif_sayfa == "💰 4. Anahtar Teslim Maliyet & Şarj BOM":
     st.download_button(
         label="📥 Müşteri Anahtar Teslim Teklif & BOM Dosyasını İndir (.xlsx)",
         data=buffer.getvalue(),
-        file_name="Karanlik_Depo_Anahtar_Teslim_Teklif.xlsx",
+        file_name=f"Karanlik_Depo_Teklif_{'Brownfield' if is_brownfield else 'Greenfield'}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
 
@@ -709,7 +740,7 @@ elif aktif_sayfa == "⚡ 5. Kriz Testi & ROI Fizibilitesi":
             st.error("🚨 Kapasite aşıldı! Ek vardiya veya +1 koridor/robot takviyesi önerilir.")
 
     with col_k2:
-        st.subheader("📈 5 Yıllık Yatırım Geri Dönüş (ROI) & Amortisman")
+        st.subheader(f"📈 5 Yıllık Yatırım Geri Dönüş (ROI) — {senaryo_etiketi}")
         yillik_iscilik_tasarrufu_eur = vardiya_sayisi * 5 * 24000
         yillik_enerji_alan_tasarrufu_eur = tesis_alani_m2 * 28 + (enerji_tasarrufu_pct * 450)
         toplam_yillik_kazanc_eur = yillik_iscilik_tasarrufu_eur + yillik_enerji_alan_tasarrufu_eur
