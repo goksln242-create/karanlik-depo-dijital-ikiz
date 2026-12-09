@@ -31,21 +31,20 @@ st.markdown("""
         border: 1px solid #334155;
         border-left: 6px solid #F97316;
         border-radius: 12px;
-        padding: 22px 28px;
-        margin-bottom: 20px;
+        padding: 20px 26px;
+        margin-bottom: 18px;
         box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
     }
     .hero-title {
-        font-size: 26px;
+        font-size: 25px;
         font-weight: 800;
         color: #F8FAFC;
         margin: 0;
-        letter-spacing: -0.5px;
     }
     .hero-sub {
         font-size: 14px;
         color: #94A3B8;
-        margin-top: 6px;
+        margin-top: 5px;
     }
     .badge {
         display: inline-block;
@@ -57,30 +56,25 @@ st.markdown("""
         font-size: 12px;
         font-weight: 600;
         margin-right: 8px;
-        margin-top: 10px;
+        margin-top: 8px;
     }
     .kpi-card {
         background-color: #131B2E;
         border: 1px solid #1E293B;
         border-top: 3px solid #38BDF8;
         border-radius: 10px;
-        padding: 16px 18px;
+        padding: 15px 18px;
         box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-        transition: transform 0.2s ease;
-    }
-    .kpi-card:hover {
-        transform: translateY(-2px);
-        border-color: #38BDF8;
     }
     .kpi-title {
-        font-size: 12px;
+        font-size: 11px;
         text-transform: uppercase;
         letter-spacing: 0.6px;
         color: #94A3B8;
-        margin-bottom: 6px;
+        margin-bottom: 5px;
     }
     .kpi-value {
-        font-size: 24px;
+        font-size: 23px;
         font-weight: 700;
         color: #F8FAFC;
     }
@@ -89,33 +83,21 @@ st.markdown("""
         color: #34D399;
         margin-top: 4px;
     }
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 8px;
+    /* Yatay Navigasyon Menüsü Stili */
+    div[role="radiogroup"] {
         background-color: #111827;
-        padding: 6px;
+        padding: 8px 12px;
         border-radius: 10px;
         border: 1px solid #1E293B;
-    }
-    .stTabs [data-baseweb="tab"] {
-        background-color: transparent;
-        color: #94A3B8;
-        border-radius: 8px;
-        padding: 10px 18px;
-        font-weight: 600;
-    }
-    .stTabs [aria-selected="true"] {
-        background-color: #1E293B !important;
-        color: #F97316 !important;
-        border: 1px solid #334155;
+        gap: 10px;
     }
 </style>
 """, unsafe_allow_html=True)
 
 # ==============================================================================
-# 2. AKILLI SÜTUN STANDARTLAŞTIRICI VE VERİ YÜKLEYİCİ
+# 2. AKILLI SÜTUN VE SATIR TEMİZLEYİCİ
 # ==============================================================================
 def standardize_columns(df):
-    """Farklı Excel başlık formatlarını (boşluk, parantez, Türkçe karakter) standart isimlere çevirir."""
     df = df.copy()
     col_map = {}
     for c in df.columns:
@@ -139,11 +121,13 @@ def standardize_columns(df):
             col_map[c] = "Mevcut_Stok"
 
     df = df.rename(columns=col_map)
-    # Tekrarlanan sütun adı oluşursa ilkini tut
     df = df.loc[:, ~df.columns.duplicated()]
 
-    # Eksik kalan zorunlu sütun varsa güvenli varsayılan oluştur
-    n = len(df)
+    # Başlık tekrarı veya açıklama satırlarını temizle
+    if "SKU_Kodu" in df.columns:
+        df = df[~df["SKU_Kodu"].astype(str).str.contains("SKU Kodu|Konsol Raf|None|nan", case=False, na=True)].reset_index(drop=True)
+
+    n = max(1, len(df))
     defaults = {
         "SKU_Kodu": [f"SKU-{1000+i}" for i in range(n)],
         "Urun_Adi": [f"Endüstriyel Parça {i+1}" for i in range(n)],
@@ -158,9 +142,8 @@ def standardize_columns(df):
         if col not in df.columns:
             df[col] = val
 
-    # Sayısal sütunları temizle
     for num_col in ["Uzunluk_cm", "Genislik_cm", "Yukseklik_cm", "Net_Agirlik_kg", "Gunluk_Siparis", "Mevcut_Stok"]:
-        df[num_col] = pd.to_numeric(df[num_col], errors="coerce").fillna(10)
+        df[num_col] = pd.to_numeric(df[num_col], errors="coerce").fillna(15)
 
     return df[["SKU_Kodu", "Urun_Adi", "Uzunluk_cm", "Genislik_cm", "Yukseklik_cm", "Net_Agirlik_kg", "Gunluk_Siparis", "Mevcut_Stok"]]
 
@@ -168,38 +151,42 @@ def standardize_columns(df):
 def load_default_data():
     try:
         raw_excel = pd.read_excel("Karanlik_Depo_Veri_Modeli_v3.xlsx")
-        return standardize_columns(raw_excel)
+        cleaned = standardize_columns(raw_excel)
+        if len(cleaned) >= 5:
+            return cleaned
     except Exception:
-        np.random.seed(42)
-        n_sku = 40
-        skus = [f"SKU-{1000+i}" for i in range(n_sku)]
-        adlar = [
-            "Eksenel Pistonlu Pompa A10VSO", "Oransal Yön Valfi 4WRPEH", "Servo Motor MS2N07",
-            "Planet Redüktör GFT", "Hidrolik Silindir CDT3", "Lineer Kızak Rayı 320cm",
-            "Alüminyum Profil 45x45 (350cm)", "Frekans İnvertörü EFC5610", "Basınç Şalteri HED8",
-            "Akümülatör Membranlı 2.5L", "Dişli Pompa AZPF", "Elektrohidrolik Kontrol Kartı",
-            "Bağlantı Flanşı SAE", "Yüksek Basınç Hortumu (310cm)", "Filtre Elemanı R928",
-            "Kaplin Rotex GS", "Soğutucu Eşanjör", "Manometre Gliserinli",
-            "Selenoid Bobin 24VDC", "Sensör Endüktif M12"
-        ] * 2
-        uzunluk = np.random.choice([40, 60, 80, 120, 315, 340], size=n_sku, p=[0.25, 0.30, 0.25, 0.12, 0.04, 0.04])
-        genislik = np.where(uzunluk > 300, 30, np.random.choice([30, 40, 80], size=n_sku))
-        yukseklik = np.random.choice([20, 30, 45, 70], size=n_sku)
-        net_agirlik = np.where(uzunluk > 300, np.random.uniform(45, 140, n_sku),
-                      np.where(genislik == 80, np.random.uniform(180, 750, n_sku), np.random.uniform(4, 42, n_sku)))
-        gunluk_siparis = np.round(np.random.pareto(1.4, size=n_sku) * 18 + 2).astype(int)
-        stok_adedi = np.random.randint(15, 220, size=n_sku)
+        pass
 
-        return pd.DataFrame({
-            "SKU_Kodu": skus,
-            "Urun_Adi": adlar[:n_sku],
-            "Uzunluk_cm": uzunluk,
-            "Genislik_cm": genislik,
-            "Yukseklik_cm": yukseklik,
-            "Net_Agirlik_kg": np.round(net_agirlik, 1),
-            "Gunluk_Siparis": gunluk_siparis,
-            "Mevcut_Stok": stok_adedi
-        })
+    np.random.seed(42)
+    n_sku = 40
+    skus = [f"SKU-{1000+i}" for i in range(n_sku)]
+    adlar = [
+        "Eksenel Pistonlu Pompa A10VSO", "Oransal Yön Valfi 4WRPEH", "Servo Motor MS2N07",
+        "Planet Redüktör GFT", "Hidrolik Silindir CDT3", "Lineer Kızak Rayı 320cm",
+        "Alüminyum Profil 45x45 (350cm)", "Frekans İnvertörü EFC5610", "Basınç Şalteri HED8",
+        "Akümülatör Membranlı 2.5L", "Dişli Pompa AZPF", "Elektrohidrolik Kontrol Kartı",
+        "Bağlantı Flanşı SAE", "Yüksek Basınç Hortumu (310cm)", "Filtre Elemanı R928",
+        "Kaplin Rotex GS", "Soğutucu Eşanjör", "Manometre Gliserinli",
+        "Selenoid Bobin 24VDC", "Sensör Endüktif M12"
+    ] * 2
+    uzunluk = np.random.choice([40, 60, 80, 120, 315, 340], size=n_sku, p=[0.25, 0.30, 0.25, 0.12, 0.04, 0.04])
+    genislik = np.where(uzunluk > 300, 30, np.random.choice([30, 40, 80], size=n_sku))
+    yukseklik = np.random.choice([20, 30, 45, 70], size=n_sku)
+    net_agirlik = np.where(uzunluk > 300, np.random.uniform(45, 140, n_sku),
+                  np.where(genislik == 80, np.random.uniform(180, 750, n_sku), np.random.uniform(4, 42, n_sku)))
+    gunluk_siparis = np.round(np.random.pareto(1.4, size=n_sku) * 18 + 2).astype(int)
+    stok_adedi = np.random.randint(15, 220, size=n_sku)
+
+    return pd.DataFrame({
+        "SKU_Kodu": skus,
+        "Urun_Adi": adlar[:n_sku],
+        "Uzunluk_cm": uzunluk,
+        "Genislik_cm": genislik,
+        "Yukseklik_cm": yukseklik,
+        "Net_Agirlik_kg": np.round(net_agirlik, 1),
+        "Gunluk_Siparis": gunluk_siparis,
+        "Mevcut_Stok": stok_adedi
+    })
 
 # ==============================================================================
 # 3. SOL MENÜ: MÜŞTERİ BÜTÇE, TESİS ALANI VE MÜHENDİSLİK PARAMETRELERİ
@@ -243,7 +230,7 @@ with st.sidebar:
     st.caption(f"Çevrim Süresi Ağırlığı (β): **{beta_zaman}**")
 
 # ==============================================================================
-# 4. VERİ İŞLEME, BAUER-DEY FİLTRESİ VE ABC-PARETO MOTORU
+# 4. MERKEZİ MÜHENDİSLİK HESAPLAMA MOTORU (TÜM MODÜLLER İÇİN GLOBAL)
 # ==============================================================================
 st.markdown("""
 <div class="hero-banner">
@@ -280,10 +267,10 @@ df_raw["Kumulatif_Yuzde"] = (df_raw["Gunluk_Siparis"].cumsum() / toplam_sip) * 1
 df_raw["ABC_Sinifi"] = np.where(df_raw["Kumulatif_Yuzde"] <= 80, "A (Hızlı)",
                        np.where(df_raw["Kumulatif_Yuzde"] <= 95, "B (Orta)", "C (Yavaş)"))
 
-# Akıllı Sistem Seçim Kararı (Veri + Bütçe Kısıtlı)
+# Akıllı Sistem Seçim Kararı
 agir_palet_orani = (df_raw["Tasiyici_Tipi"].str.contains("Euro")).mean()
 klt_orani = (df_raw["Tasiyici_Tipi"].str.contains("KLT")).mean()
-oog_sayisi = (df_raw["OOG_Durum"] == "Konsol Raf (>300 cm)").sum()
+oog_sayisi = int((df_raw["OOG_Durum"] == "Konsol Raf (>300 cm)").sum())
 
 if mimari_secim == "Otomatik Seç (Veri + Bütçe Odaklı)":
     if butce_eur < 900000:
@@ -299,11 +286,48 @@ else:
     aktif_teknoloji = mimari_secim
     secim_gerekcesi = "Kullanıcı tarafından doğrudan belirlenen endüstriyel depo mimarisi aktif edildi."
 
-# Üst KPI Özet Şeridi
 toplam_kapasite = koridor_sayisi * kolon_sayisi * kat_sayisi * (2 if "Stacker" in aktif_teknoloji else 1)
 enerji_tasarrufu_pct = round(18.5 + alpha_enerji * 28.2, 1)
 gunluk_sevkiyat = int(df_raw["Gunluk_Siparis"].sum())
 
+# Global BOM ve Maliyet Hesabı (Sekme 4 ve Sekme 5 ortak kullanır)
+konveyor_metre = int(koridor_sayisi * 14 + 35)
+amr_sayisi = max(2, int(np.ceil(gunluk_sevkiyat / 180))) if "VNA" not in aktif_teknoloji else 0
+forklift_sayisi = 1 if oog_sayisi > 0 else 0
+if "VNA" in aktif_teknoloji:
+    forklift_sayisi += koridor_sayisi
+sarj_istasyonu_sayisi = max(2, int(np.ceil((amr_sayisi + forklift_sayisi) / 2)))
+
+kalemler_eur = [
+    ("1. Ana Raf Konstrüksiyonu (Çelik & Ankraj)", f"{toplam_kapasite} Göz", 185 if "High-Bay" in aktif_teknoloji else 130, toplam_kapasite),
+    ("2. Ana Otomasyon Makinesi (Stacker Crane / Küp Robot / Shuttle)", f"{koridor_sayisi} Ünite", 145000 if "High-Bay" in aktif_teknoloji else (95000 if "Kübik" in aktif_teknoloji else 42000), koridor_sayisi),
+    ("3. Ağır Hizmet Zincirli & KLT Kutu Konveyör Hatları", f"{konveyor_metre} Metre", 1650, konveyor_metre),
+    ("4. Dikey Palet Asansörü (VRC) & Otomatik Streç Hattı", "2 Set", 48000, 2),
+    ("5. Otonom AMR Filosu / VNA & 4-Yönlü Sideloader Forklift", f"{amr_sayisi + forklift_sayisi} Araç", 46000, amr_sayisi + forklift_sayisi),
+    ("6. Lityum-İyon Fırsat Şarjı & Yangın Yalıtımlı Şarj Odası", f"{sarj_istasyonu_sayisi} İstasyon + Oda", 14500, sarj_istasyonu_sayisi),
+    ("7. Rejeneratif Enerji Geri Kazanım & UPS Güç Ünitesi", "1 Sistem", 38000, 1),
+    ("8. Lazer Şaplı (FF/FL) Endüstriyel Epoksi Zemin Kaplaması", f"{tesis_alani_m2} m²", 48, tesis_alani_m2),
+    ("9. Güvenlik Çitleri, Işık Perdeleri & Raf İçi Sprinkler", f"{tesis_alani_m2} m²", 32, tesis_alani_m2),
+    ("10. >300 cm Konsol Raf (Cantilever) Modülleri", f"{max(1, oog_sayisi)} Modül", 3200, max(1, oog_sayisi)),
+    ("11. WMS / WCS Depo Kontrol Yazılımı & SAP Entegrasyonu", "1 Lisans Paketi", 85000, 1),
+]
+
+bom_rows = []
+toplam_maliyet_eur = 0.0
+for kalem, miktar_str, birim_eur, adet in kalemler_eur:
+    tutar_eur = float(birim_eur * adet)
+    toplam_maliyet_eur += tutar_eur
+    bom_rows.append({
+        "Maliyet & Ekipman Kalemi": kalem,
+        "Kapasite / Miktar": miktar_str,
+        f"Birim Maliyet ({sembol})": round(birim_eur * kur, 2),
+        f"Toplam Tutar ({sembol})": round(tutar_eur * kur, 2)
+    })
+df_bom = pd.DataFrame(bom_rows)
+toplam_maliyet_yerel = toplam_maliyet_eur * kur
+fark_yerel = butce_raw - toplam_maliyet_yerel
+
+# Üst KPI Özet Şeridi
 c1, c2, c3, c4 = st.columns(4)
 with c1:
     st.markdown(f"""
@@ -329,32 +353,39 @@ with c3:
 with c4:
     st.markdown(f"""
     <div class="kpi-card" style="border-top-color:#F43F5E;">
-        <div class="kpi-title">Tanımlı Yatırım Bütçesi</div>
-        <div class="kpi-value">{butce_raw:,.0f} {sembol}</div>
-        <div class="kpi-delta">{tesis_alani_m2:,} m² | {tavan_yuksekligi_m}m Yükseklik</div>
+        <div class="kpi-title">Anahtar Teslim Kurulum Tutarı</div>
+        <div class="kpi-value">{toplam_maliyet_yerel:,.0f} {sembol}</div>
+        <div class="kpi-delta">Bütçe: {butce_raw:,.0f} {sembol}</div>
     </div>""", unsafe_allow_html=True)
 
 st.write("")
 
 # ==============================================================================
-# 5. ANA SEKMELER
+# 5. YILDIRIM HIZINDA ÇALIŞAN YATAY MODÜL NAVİGASYONU
 # ==============================================================================
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "📊 1. Veri & Ürün Matrisi",
-    "🧠 2. Teknoloji & Ekipman Seçimi",
-    "🧊 3. Hareketli 3B Dijital İkiz",
-    "💰 4. Anahtar Teslim Maliyet & Şarj BOM",
-    "⚡ 5. Kriz Testi & ROI Fizibilitesi"
-])
+aktif_sayfa = st.radio(
+    "Modül Seçimi:",
+    [
+        "📊 1. Veri & Ürün Matrisi",
+        "🧠 2. Teknoloji & Ekipman Seçimi",
+        "🧊 3. Hareketli 3B Dijital İkiz",
+        "💰 4. Anahtar Teslim Maliyet & Şarj BOM",
+        "⚡ 5. Kriz Testi & ROI Fizibilitesi"
+    ],
+    horizontal=True,
+    label_visibility="collapsed"
+)
+
+st.markdown("---")
 
 # ------------------------------------------------------------------------------
-# SEKME 1: CANLI VERİ EDİTÖRÜ VE EXCEL YÜKLEME
+# SAYFA 1: CANLI VERİ EDİTÖRÜ VE EXCEL YÜKLEME
 # ------------------------------------------------------------------------------
-with tab1:
+if aktif_sayfa == "📊 1. Veri & Ürün Matrisi":
     col_u1, col_u2 = st.columns([2, 1])
     with col_u1:
         st.subheader("Ürün Envanter ve Fiziksel Boyut Tablosu (Canlı Düzenlenebilir)")
-        st.caption("Tablodaki ağırlık, boyut veya günlük sipariş değerlerini değiştirdiğinizde tüm mühendislik hesapları ve 3B yerleşim anında güncellenir.")
+        st.caption("Tablodaki ağırlık, boyut veya günlük sipariş değerlerini değiştirdiğinizde tüm mühendislik hesapları anında güncellenir.")
     with col_u2:
         uploaded = st.file_uploader("Kendi Excel Dosyanızı Yükleyin (.xlsx)", type=["xlsx"])
         if uploaded is not None:
@@ -365,7 +396,7 @@ with tab1:
         df_raw[["SKU_Kodu", "Urun_Adi", "Uzunluk_cm", "Genislik_cm", "Yukseklik_cm", "Net_Agirlik_kg", "Gunluk_Siparis", "Mevcut_Stok", "ABC_Sinifi", "Tasiyici_Tipi"]],
         use_container_width=True,
         num_rows="dynamic",
-        height=390
+        height=410
     )
     base_cols = ["SKU_Kodu", "Urun_Adi", "Uzunluk_cm", "Genislik_cm", "Yukseklik_cm", "Net_Agirlik_kg", "Gunluk_Siparis", "Mevcut_Stok"]
     if not edited_df[base_cols].equals(df_raw[base_cols]):
@@ -373,9 +404,9 @@ with tab1:
         st.rerun()
 
 # ------------------------------------------------------------------------------
-# SEKME 2: TEKNOLOJİ SEÇİM GEREKÇESİ, KONVEYÖR VE FORKLİFT EŞLEŞTİRME
+# SAYFA 2: TEKNOLOJİ SEÇİM GEREKÇESİ, KONVEYÖR VE FORKLİFT EŞLEŞTİRME
 # ------------------------------------------------------------------------------
-with tab2:
+elif aktif_sayfa == "🧠 2. Teknoloji & Ekipman Seçimi":
     st.info(f"**Mühendislik Karar Motoru Sonucu:** {secim_gerekcesi}")
 
     col_t1, col_t2 = st.columns(2)
@@ -388,7 +419,7 @@ with tab2:
             color_discrete_map={"A (Hızlı)": "#F97316", "B (Orta)": "#38BDF8", "C (Yavaş)": "#64748B"},
             template="plotly_dark"
         )
-        fig_abc.update_layout(paper_bgcolor="#131B2E", plot_bgcolor="#0B0F19", height=360)
+        fig_abc.update_layout(paper_bgcolor="#131B2E", plot_bgcolor="#0B0F19", height=370)
         st.plotly_chart(fig_abc, use_container_width=True)
 
     with col_t2:
@@ -423,9 +454,9 @@ with tab2:
         st.table(pd.DataFrame(mhe_kurallari))
 
 # ------------------------------------------------------------------------------
-# SEKME 3: TEKNOLOJİYE GÖRE DEĞİŞEN HAREKETLİ 3B DİJİTAL İKİZ
+# SAYFA 3: TEKNOLOJİYE GÖRE DEĞİŞEN HAREKETLİ 3B DİJİTAL İKİZ
 # ------------------------------------------------------------------------------
-with tab3:
+elif aktif_sayfa == "🧊 3. Hareketli 3B Dijital İkiz":
     st.subheader(f"Canlı 3B Tesis Dijital İkizi — {aktif_teknoloji}")
     st.caption("Sol alttaki '▶️ Canlı Operasyonu Başlat' butonuna basarak vinçlerin, küp robotlarının ve AMR araçlarının tesis içindeki hareketini izleyebilirsiniz.")
 
@@ -609,10 +640,99 @@ with tab3:
     st.plotly_chart(fig3d, use_container_width=True)
 
 # ------------------------------------------------------------------------------
-# SEKME 4: EN KÜÇÜK DETAYINA KADAR ANAHTAR TESLİM MALİYET & ŞARJ REÇETESİ (BOM)
+# SAYFA 4: EN KÜÇÜK DETAYINA KADAR ANAHTAR TESLİM MALİYET & ŞARJ REÇETESİ (BOM)
 # ------------------------------------------------------------------------------
-with tab4:
+elif aktif_sayfa == "💰 4. Anahtar Teslim Maliyet & Şarj BOM":
     st.subheader(f"Anahtar Teslim Depo Yatırım & Ekipman Reçetesi ({sembol})")
 
-    konveyor_metre = int(koridor_sayisi * 14 + 35)
-    amr_sayisi = max
+    col_b1, col_b2, col_b3 = st.columns(3)
+    col_b1.metric("Toplam Anahtar Teslim Kurulum Maliyeti", f"{toplam_maliyet_yerel:,.0f} {sembol}")
+    col_b2.metric("Müşteri Bütçesi", f"{butce_raw:,.0f} {sembol}")
+    col_b3.metric(
+        "Bütçe Durumu / Kalan Pay",
+        f"{fark_yerel:,.0f} {sembol}",
+        delta="Bütçe İçinde (Faz-1 Tamamlanabilir)" if fark_yerel >= 0 else "Bütçe Aşımı — Faz-1 / Faz-2 Önerilir",
+        delta_color="normal" if fark_yerel >= 0 else "inverse"
+    )
+
+    if fark_yerel < 0:
+        faz1_oran = max(0.4, round(butce_raw / max(1, toplam_maliyet_yerel), 2))
+        st.warning(
+            f"**Faz-1 / Faz-2 Yatırım Planı:** Mevcut bütçe toplam tesisin **%{faz1_oran*100:.0f}**'ini hemen kurmaya yeterlidir. "
+            f"Faz-1'de altyapı, zemin, WMS ve {max(2, int(koridor_sayisi*faz1_oran))} koridor devreye alınıp kalan koridorlar 12 ay içinde Faz-2 olarak eklenebilir."
+        )
+
+    st.dataframe(df_bom, use_container_width=True, hide_index=True)
+
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        df_bom.to_excel(writer, sheet_name="Maliyet_BOM_Recetesi", index=False)
+        df_raw.to_excel(writer, sheet_name="SKU_Analiz_Sonuclari", index=False)
+    st.download_button(
+        label="📥 Müşteri Anahtar Teslim Teklif & BOM Dosyasını İndir (.xlsx)",
+        data=buffer.getvalue(),
+        file_name="Karanlik_Depo_Anahtar_Teslim_Teklif.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+# ------------------------------------------------------------------------------
+# SAYFA 5: KRİZ SİMÜLATÖRÜ & ROI / KARBON AYAK İZİ FİZİBİLİTESİ
+# ------------------------------------------------------------------------------
+elif aktif_sayfa == "⚡ 5. Kriz Testi & ROI Fizibilitesi":
+    col_k1, col_k2 = st.columns([1, 1.3])
+
+    with col_k1:
+        st.subheader("🔥 Operasyonel Kriz & Darboğaz Simülatörü")
+        senaryo = st.selectbox(
+            "Test Edilecek Senaryoyu Seçin:",
+            [
+                "Normal Operasyon Günü (%100 Talep)",
+                "Pik Sezon / Kampanya Günü (%160 Talep Artışı)",
+                "1 Koridor Vinç / Robot Arızası (Bakım Modu)",
+                "Şebeke Elektrik Kesintisi (UPS + Rejeneratif Mod)"
+            ]
+        )
+
+        talep_carpani = 1.6 if "Pik" in senaryo else 1.0
+        kapasite_carpani = (koridor_sayisi - 1) / koridor_sayisi if "Arıza" in senaryo else (0.75 if "Kesinti" in senaryo else 1.0)
+
+        gerekli_cevrim = gunluk_sevkiyat * talep_carpani
+        sistem_kapasitesi = koridor_sayisi * 42 * (vardiya_sayisi * 7.5) * kapasite_carpani
+        doluluk_orani = min(140.0, round((gerekli_cevrim / max(1, sistem_kapasitesi)) * 100, 1))
+
+        st.metric("Günlük Talep / Sistem Kapasite Kullanımı", f"%{doluluk_orani}")
+        if doluluk_orani <= 85:
+            st.success("✅ Sistem darboğaza girmeden tüm siparişleri vardiya içinde eritiyor.")
+        elif doluluk_orani <= 100:
+            st.warning("⚠️ Kapasite sınırına yaklaşıldı; tampon konveyör devreye alınıyor.")
+        else:
+            st.error("🚨 Kapasite aşıldı! Ek vardiya veya +1 koridor/robot takviyesi önerilir.")
+
+    with col_k2:
+        st.subheader("📈 5 Yıllık Yatırım Geri Dönüş (ROI) & Amortisman")
+        yillik_iscilik_tasarrufu_eur = vardiya_sayisi * 5 * 24000
+        yillik_enerji_alan_tasarrufu_eur = tesis_alani_m2 * 28 + (enerji_tasarrufu_pct * 450)
+        toplam_yillik_kazanc_eur = yillik_iscilik_tasarrufu_eur + yillik_enerji_alan_tasarrufu_eur
+        amortisman_yil = round(toplam_maliyet_eur / max(1, toplam_yillik_kazanc_eur), 1)
+        co2_tasarruf_ton = round((tesis_alani_m2 * 0.018) + (enerji_tasarrufu_pct * 0.65), 1)
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Amortisman Süresi", f"{amortisman_yil} Yıl")
+        m2.metric("Yıllık Net Operasyon Kazancı", f"{toplam_yillik_kazanc_eur * kur:,.0f} {sembol}")
+        m3.metric("Yıllık CO₂ Azaltımı", f"{co2_tasarruf_ton} Ton/Yıl")
+
+        yillar = [0, 1, 2, 3, 4, 5]
+        kumulatif_nakit = [(-toplam_maliyet_eur + y * toplam_yillik_kazanc_eur) * kur for y in yillar]
+        fig_roi = go.Figure()
+        fig_roi.add_trace(go.Scatter(
+            x=yillar, y=kumulatif_nakit, mode="lines+markers",
+            line=dict(color="#34D399", width=4), marker=dict(size=9),
+            name="Kümülatif Net Nakit Akışı"
+        ))
+        fig_roi.add_hline(y=0, line_dash="dash", line_color="#F97316", annotation_text="Başabaş Noktası (ROI)")
+        fig_roi.update_layout(
+            template="plotly_dark", paper_bgcolor="#131B2E", plot_bgcolor="#0B0F19",
+            height=290, margin=dict(l=10, r=10, t=25, b=10),
+            xaxis_title="Yıl", yaxis_title=f"Net Nakit Akışı ({sembol})"
+        )
+        st.plotly_chart(fig_roi, use_container_width=True)
