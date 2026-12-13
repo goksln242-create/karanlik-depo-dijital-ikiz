@@ -161,6 +161,10 @@ if "last_uploaded_sig" not in st.session_state:
     st.session_state.last_uploaded_sig = None
 if "gunluk_siparis_hedefi" not in st.session_state:
     st.session_state.gunluk_siparis_hedefi = 1850
+if "pending_siparis_hedefi" in st.session_state and st.session_state.pending_siparis_hedefi is not None:
+    val = int(st.session_state.pending_siparis_hedefi)
+    st.session_state.gunluk_siparis_hedefi = max(50, min(15000, val))
+    st.session_state.pending_siparis_hedefi = None
 
 # -----------------------------------------------------------------------------
 # 3. SOL KONSOL (PARAMETRE YÖNETİMİ, OTOMATİK/MANUEL SEÇİM & MILP AĞIRLIKLARI)
@@ -258,7 +262,7 @@ if st.session_state.raw_sku_input is None:
                 st.session_state.raw_sku_input = df_up_main
                 st.session_state.veri_kaynagi_etiketi = f"Yüklenen Dosya: {main_uploader.name}"
                 st.session_state.last_uploaded_sig = f"{main_uploader.name}_{main_uploader.size}"
-                st.session_state.gunluk_siparis_hedefi = int(df_clean["Gunluk_Siparis"].sum())
+                st.session_state.pending_siparis_hedefi = int(df_clean["Gunluk_Siparis"].sum())
                 st.rerun()
             except Exception as exc:
                 st.error(f"Yüklenen dosya doğrulanamadı: {exc}")
@@ -281,7 +285,7 @@ if st.session_state.raw_sku_input is None:
             demo_clean = process_and_classify_sku_df(demo_df)
             st.session_state.raw_sku_input = demo_df
             st.session_state.veri_kaynagi_etiketi = "Demo Endüstriyel Senaryo Veri Seti (85 SKU)"
-            st.session_state.gunluk_siparis_hedefi = int(demo_clean["Gunluk_Siparis"].sum())
+            st.session_state.pending_siparis_hedefi = int(demo_clean["Gunluk_Siparis"].sum())
             st.rerun()
 
     with col_in2:
@@ -301,7 +305,7 @@ if st.session_state.raw_sku_input is None:
                 init_clean = process_and_classify_sku_df(edited_init_df)
                 st.session_state.raw_sku_input = edited_init_df.copy()
                 st.session_state.veri_kaynagi_etiketi = f"Manuel Girilen Veri Seti ({len(init_clean)} SKU)"
-                st.session_state.gunluk_siparis_hedefi = int(init_clean["Gunluk_Siparis"].sum())
+                st.session_state.pending_siparis_hedefi = int(init_clean["Gunluk_Siparis"].sum())
                 st.rerun()
             except Exception as exc:
                 st.error(f"Veri giriş hatası: {exc}")
@@ -715,7 +719,7 @@ with tab1:
         col_sync1, col_sync2 = st.columns([2.8, 1.2])
         col_sync1.caption(f"ℹ️ Sol konsoldaki Günlük Sipariş Hedefi (**{gunluk_siparis_hedefi:,}**), tablo toplamından (**{tablo_toplam_siparis:,}**) farklı ayarlanmış (kapasite artış senaryosu).")
         if col_sync2.button("🔗 Hedefi Tablo Toplamına Eşitle", use_container_width=True):
-            st.session_state.gunluk_siparis_hedefi = tablo_toplam_siparis
+            st.session_state.pending_siparis_hedefi = int(tablo_toplam_siparis)
             st.rerun()
 
     editable_cols = ["SKU_Kodu", "Urun_Adi", "Uzunluk_cm", "Genislik_cm", "Yukseklik_cm", "Net_Agirlik_kg", "Gunluk_Siparis", "Stok_Adedi"]
@@ -733,7 +737,7 @@ with tab1:
             updated_clean = process_and_classify_sku_df(updated_sku_table)
             st.session_state.raw_sku_input = updated_sku_table.copy()
             st.session_state.veri_kaynagi_etiketi = f"Canlı Düzenlenen Veri Seti ({len(updated_clean)} SKU)"
-            st.session_state.gunluk_siparis_hedefi = int(updated_clean["Gunluk_Siparis"].sum())
+            st.session_state.pending_siparis_hedefi = int(updated_clean["Gunluk_Siparis"].sum())
             st.rerun()
         except Exception as exc:
             st.error(f"Güncelleme hatası: {exc}")
