@@ -54,56 +54,64 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # -----------------------------------------------------------------------------
-# 2. SOL KONSOL (PARAMETRE YÖNETİMİ, OTOMATİK/MANUEL SEÇİM & MILP AĞIRLIKLARI)
+# 2. YARDIMCI FONKSİYONLAR: VERİ İŞLEME, ABC-PARETO & ŞABLON ÜRETİCİ
 # -----------------------------------------------------------------------------
-with st.sidebar:
-    st.header("⚙️ Tesis & Operasyon Konsolu")
-    
-    kurulum_tipi = st.selectbox(
-        "Kurulum Senaryosu",
-        ["Greenfield (Sıfırdan Kurulum)", "Brownfield (Mevcut Depo Dönüşümü)"]
-    )
-    
-    st.subheader("🤖 Teknoloji Seçim Modu (MILP / Manuel)")
-    secim_modu = st.selectbox(
-        "Depo Sistemi Karar Yöntemi",
-        [
-            "🤖 Otomatik (MILP Optimizasyon Seçimi)",
-            "High-Bay AS/RS İstif Vinci",
-            "4-Yönlü Palet Mekik Sistemi",
-            "Çok Derinlikli Mekik (Multi-Deep Shuttle AS/RS)",
-            "Otonom AMR + Yüksek Yoğunluklu Mobil Raf",
-            "Miniload AS/RS (KLT Kutu İstif Vinci)",
-            "Küp Tabanlı Otomatik Depolama (Cube Storage)"
-        ]
-    )
-    
-    st.subheader("📐 Fiziksel Depo Boyutları")
-    depo_en = st.slider("Depo Genişliği (m)", 30, 120, 50, step=5)
-    depo_boy = st.slider("Depo Uzunluğu (m)", 40, 200, 86, step=2)
-    tavan_yukseklik = st.slider("Net Tavan Yüksekliği (m)", 8, 28, 16, step=1)
-    
-    st.subheader("📦 Operasyon & Finansal Hedef")
-    gunluk_siparis_hedefi = st.number_input("Günlük Sipariş Hedefi (Ünite/Gün)", min_value=500, max_value=10000, value=1978, step=50)
-    musteri_butcesi = st.number_input("Müşteri Yatırım Bütçesi (€)", min_value=500000, max_value=10000000, value=2100000, step=50000)
-    
-    st.subheader("🎯 Çok Amaçlı MILP Ağırlıkları")
-    w_enerji_raw = st.slider("Enerji Minimizasyon Ağırlığı (w₁)", 0.0, 1.0, 0.45, step=0.05)
-    w_zaman_raw = st.slider("Çevrim Süresi / Hız Ağırlığı (w₂)", 0.0, 1.0, 0.35, step=0.05)
-    w_maliyet_raw = st.slider("Yatırım Maliyeti (CAPEX) Ağırlığı (w₃)", 0.0, 1.0, 0.20, step=0.05)
-    
-    st.subheader("🔋 Enerji & Sürdürülebilirlik Modu")
-    karanlik_mod = st.checkbox("Tam Karanlık Depo Modu (0 Lux Aydınlatma)", value=True)
-    rejeneratif_mod = st.checkbox("Rejeneratif Frenleme & Enerji Geri Kazanımı", value=True)
-    
-    st.divider()
-    uploaded_file = st.file_uploader("📂 Özel SKU Veri Seti Yükle (.xlsx / .csv)", type=["xlsx", "csv"])
+def process_and_classify_sku_df(raw_df):
+    df = raw_df.copy()
+    df.columns = [str(c).strip() for c in df.columns]
 
-# -----------------------------------------------------------------------------
-# 3. VERİ YÜKLEME VEYA SENTETİK ENDÜSTRİYEL VERİ ÜRETİMİ
-# -----------------------------------------------------------------------------
-@st.cache_data
-def generate_default_sku_data():
+    if "Uzunluk_cm" not in df.columns:
+        df["Uzunluk_cm"] = 120
+    if "Genislik_cm" not in df.columns:
+        df["Genislik_cm"] = 80
+    if "Yukseklik_cm" not in df.columns:
+        df["Yukseklik_cm"] = 100
+    if "Net_Agirlik_kg" not in df.columns:
+        df["Net_Agirlik_kg"] = 250.0
+    if "Gunluk_Siparis" not in df.columns:
+        df["Gunluk_Siparis"] = 15
+
+    for col in ["Uzunluk_cm", "Genislik_cm", "Yukseklik_cm", "Net_Agirlik_kg", "Gunluk_Siparis"]:
+        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
+
+    df = df[df["Gunluk_Siparis"] > 0].copy()
+    if len(df) == 0:
+        raise ValueError("En az 1 adet pozitif 'Gunluk_Siparis' değerine sahip geçerli ürün satırı giriniz.")
+
+    if "SKU_Kodu" not in df.columns:
+        df["SKU_Kodu"] = [f"SKU-{1001+i}" for i in range(len(df))]
+    else:
+        df["SKU_Kodu"] = df["SKU_Kodu"].fillna("").astype(str)
+        df.loc[df["SKU_Kodu"].str.strip() == "", "SKU_Kodu"] = [f"SKU-{1001+i}" for i in range((df["SKU_Kodu"].str.strip() == "").sum())]
+
+    if "Urun_Adi" not in df.columns:
+        df["Urun_Adi"] = [f"Endüstriyel Ürün {i+1}" for i in range(len(df))]
+    else:
+        df["Urun_Adi"] = df["Urun_Adi"].fillna("").astype(str)
+        df.loc[df["Urun_Adi"].str.strip() == "", "Urun_Adi"] = [f"Endüstriyel Ürün {i+1}" for i in range((df["Urun_Adi"].str.strip() == "").sum())]
+
+    if "Stok_Adedi" not in df.columns:
+        df["Stok_Adedi"] = (df["Gunluk_Siparis"] * 6.5).astype(int)
+    else:
+        df["Stok_Adedi"] = pd.to_numeric(df["Stok_Adedi"], errors="coerce").fillna(df["Gunluk_Siparis"] * 6).astype(int)
+
+    df = df.sort_values(by="Gunluk_Siparis", ascending=False).reset_index(drop=True)
+    toplam_siparis = max(df["Gunluk_Siparis"].sum(), 1)
+    df["Kumulatif_Siparis_Payi"] = (df["Gunluk_Siparis"].cumsum() / toplam_siparis).round(4)
+
+    def assign_abc(p):
+        if p <= 0.65:
+            return "A (Hızlı)"
+        elif p <= 0.90:
+            return "B (Orta)"
+        else:
+            return "C (Yavaş)"
+
+    df["ABC_Sinifi"] = df["Kumulatif_Siparis_Payi"].apply(assign_abc)
+    df["Yuk_Tipi"] = np.where(df["Uzunluk_cm"] > 300, "Standart Dışı (>300 cm)", "Standart Palet/KLT")
+    return df
+
+def generate_demo_sku_data():
     np.random.seed(42)
     n_sku = 85
     skus = []
@@ -136,60 +144,214 @@ def generate_default_sku_data():
             "Gunluk_Siparis": siparis,
             "Stok_Adedi": int(siparis * np.random.uniform(4.5, 9.5))
         })
-    df = pd.DataFrame(skus)
-    df = df.sort_values(by="Gunluk_Siparis", ascending=False).reset_index(drop=True)
-    df["Kumulatif_Siparis_Payi"] = df["Gunluk_Siparis"].cumsum() / df["Gunluk_Siparis"].sum()
+    return pd.DataFrame(skus)
+
+def get_blank_template_df():
+    return pd.DataFrame([
+        {"SKU_Kodu": "SKU-1001", "Urun_Adi": "Örnek Paletli Ürün 1", "Uzunluk_cm": 120, "Genislik_cm": 80, "Yukseklik_cm": 110, "Net_Agirlik_kg": 320.0, "Gunluk_Siparis": 65, "Stok_Adedi": 450},
+        {"SKU_Kodu": "SKU-1002", "Urun_Adi": "Örnek Kutu Ürün 2", "Uzunluk_cm": 80, "Genislik_cm": 60, "Yukseklik_cm": 75, "Net_Agirlik_kg": 95.0, "Gunluk_Siparis": 40, "Stok_Adedi": 280},
+        {"SKU_Kodu": "SKU-1003", "Urun_Adi": "Uzun Çelik Profil (>300cm)", "Uzunluk_cm": 360, "Genislik_cm": 50, "Yukseklik_cm": 40, "Net_Agirlik_kg": 410.0, "Gunluk_Siparis": 12, "Stok_Adedi": 90},
+    ])
+
+if "raw_sku_input" not in st.session_state:
+    st.session_state.raw_sku_input = None
+if "veri_kaynagi_etiketi" not in st.session_state:
+    st.session_state.veri_kaynagi_etiketi = ""
+if "last_uploaded_sig" not in st.session_state:
+    st.session_state.last_uploaded_sig = None
+
+# -----------------------------------------------------------------------------
+# 3. SOL KONSOL (PARAMETRE YÖNETİMİ, OTOMATİK/MANUEL SEÇİM & MILP AĞIRLIKLARI)
+# -----------------------------------------------------------------------------
+with st.sidebar:
+    st.header("⚙️ Tesis & Operasyon Konsolu")
     
-    def assign_abc(p):
-        if p <= 0.65:
-            return "A (Hızlı)"
-        elif p <= 0.90:
-            return "B (Orta)"
-        else:
-            return "C (Yavaş)"
-            
-    df["ABC_Sinifi"] = df["Kumulatif_Siparis_Payi"].apply(assign_abc)
-    df["Yuk_Tipi"] = np.where(df["Uzunluk_cm"] > 300, "Standart Dışı (>300 cm)", "Standart Palet/KLT")
-    return df
+    kurulum_tipi = st.selectbox(
+        "Kurulum Senaryosu",
+        ["Greenfield (Sıfırdan Kurulum)", "Brownfield (Mevcut Depo Dönüşümü)"]
+    )
+    
+    st.subheader("🤖 Teknoloji Seçim Modu (MILP / Manuel)")
+    secim_modu = st.selectbox(
+        "Depo Sistemi Karar Yöntemi",
+        [
+            "🤖 Otomatik (MILP Optimizasyon Seçimi)",
+            "High-Bay AS/RS İstif Vinci",
+            "4-Yönlü Palet Mekik Sistemi",
+            "Çok Derinlikli Mekik (Multi-Deep Shuttle AS/RS)",
+            "Otonom AMR + Yüksek Yoğunluklu Mobil Raf",
+            "Miniload AS/RS (KLT Kutu İstif Vinci)",
+            "Küp Tabanlı Otomatik Depolama (Cube Storage)"
+        ]
+    )
+    
+    st.subheader("📐 Fiziksel Depo Boyutları")
+    depo_en = st.slider("Depo Genişliği (m)", 30, 120, 50, step=5)
+    depo_boy = st.slider("Depo Uzunluğu (m)", 40, 200, 86, step=2)
+    tavan_yukseklik = st.slider("Net Tavan Yüksekliği (m)", 8, 28, 16, step=1)
+    
+    st.subheader("📦 Operasyon & Finansal Hedef")
+    gunluk_siparis_hedefi = st.number_input("Günlük Sipariş Hedefi (Ünite/Gün)", min_value=50, max_value=15000, value=1978, step=50)
+    musteri_butcesi = st.number_input("Müşteri Yatırım Bütçesi (€)", min_value=500000, max_value=15000000, value=2200000, step=50000)
+    
+    st.subheader("🎯 Çok Amaçlı MILP Ağırlıkları")
+    w_enerji_raw = st.slider("Enerji Minimizasyon Ağırlığı (w₁)", 0.0, 1.0, 0.45, step=0.05)
+    w_zaman_raw = st.slider("Çevrim Süresi / Hız Ağırlığı (w₂)", 0.0, 1.0, 0.35, step=0.05)
+    w_maliyet_raw = st.slider("Yatırım Maliyeti (CAPEX) Ağırlığı (w₃)", 0.0, 1.0, 0.20, step=0.05)
+    
+    st.subheader("🔋 Enerji & Sürdürülebilirlik Modu")
+    karanlik_mod = st.checkbox("Tam Karanlık Depo Modu (0 Lux Aydınlatma)", value=True)
+    rejeneratif_mod = st.checkbox("Rejeneratif Frenleme & Enerji Geri Kazanımı", value=True)
+    
+    st.divider()
+    uploaded_file = st.file_uploader("📂 Özel SKU Veri Seti Yükle (.xlsx / .csv)", type=["xlsx", "csv"], key="sidebar_uploader")
+    if st.session_state.raw_sku_input is not None:
+        if st.button("🗑️ Aktif Veriyi Temizle & Başa Dön", use_container_width=True):
+            st.session_state.raw_sku_input = None
+            st.session_state.veri_kaynagi_etiketi = ""
+            st.session_state.last_uploaded_sig = None
+            st.rerun()
 
+# Sidebar üzerinden yeni bir Excel/CSV yüklendiyse yakala
 if uploaded_file is not None:
-    try:
-        if uploaded_file.name.endswith(".csv"):
-            df_sku = pd.read_csv(uploaded_file)
-        else:
-            df_sku = pd.read_excel(uploaded_file)
-        if "ABC_Sinifi" not in df_sku.columns:
-            df_sku = generate_default_sku_data()
-    except Exception:
-        df_sku = generate_default_sku_data()
-else:
-    df_sku = generate_default_sku_data()
+    sig = f"{uploaded_file.name}_{uploaded_file.size}"
+    if sig != st.session_state.last_uploaded_sig:
+        try:
+            if uploaded_file.name.endswith(".csv"):
+                df_up = pd.read_csv(uploaded_file)
+            else:
+                df_up = pd.read_excel(uploaded_file)
+            _ = process_and_classify_sku_df(df_up)  # Doğrulama testi
+            st.session_state.raw_sku_input = df_up
+            st.session_state.veri_kaynagi_etiketi = f"Yüklenen Dosya: {uploaded_file.name}"
+            st.session_state.last_uploaded_sig = sig
+        except Exception as e:
+            st.sidebar.error(f"Dosya okuma hatası: {e}")
 
 # -----------------------------------------------------------------------------
-# 4. YÖNEYLEM ARAŞTIRMASI: GERÇEK ÇOK AMAÇLI MILP OPTİMİZASYON MODELİ (7 MİMARİ)
+# 4. ÜST BANNER
 # -----------------------------------------------------------------------------
+st.markdown(f"""
+<div class="main-banner">
+    <div class="main-title">🏭 Akıllı Karanlık Depo Karar Destek & 3B Dijital İkiz Platformu</div>
+    <div class="sub-title">Operasyonel Verimlilik, Yeşil Lojistik (Enerji & Karbon Minimizasyonu) ve Döngüsel Tesis Dönüşümü Karar Destek Sistemi</div>
+    <div>
+        <span class="badge badge-green">🌱 Yeşil Depo & CO₂ Azaltımı</span>
+        <span class="badge badge-blue">🏗️ {kurulum_tipi}</span>
+        <span class="badge badge-purple">🤖 7 Global AS/RS Mimarisi & Çok Amaçlı MILP</span>
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+# -----------------------------------------------------------------------------
+# 5. VERİ YOKSA KARŞILAMA & VERİ GİRİŞ MERKEZİ (EXCEL YÜKLEME / ELLE GİRİŞ)
+# -----------------------------------------------------------------------------
+if st.session_state.raw_sku_input is None:
+    st.info("👋 **Hoş Geldiniz!** Analize başlamak için hazır senaryo verisi otomatik yüklenmemiştir. Aşağıdan kendi **Excel/CSV dosyanızı yükleyebilir** veya **tablodan elle ürün girişi** yapabilirsiniz.")
+
+    col_in1, col_in2 = st.columns([1.0, 1.35])
+
+    with col_in1:
+        st.subheader("1️⃣ Excel / CSV Dosyası Yükle")
+        st.caption("Dosyanızda `SKU_Kodu`, `Urun_Adi`, `Uzunluk_cm`, `Genislik_cm`, `Yukseklik_cm`, `Net_Agirlik_kg`, `Gunluk_Siparis`, `Stok_Adedi` sütunlarının bulunması önerilir. ABC sınıflandırması otomatik hesaplanır.")
+        
+        main_uploader = st.file_uploader("📂 Ürün Envanter Dosyanızı Seçin (.xlsx / .csv)", type=["xlsx", "csv"], key="main_uploader")
+        if main_uploader is not None:
+            try:
+                if main_uploader.name.endswith(".csv"):
+                    df_up_main = pd.read_csv(main_uploader)
+                else:
+                    df_up_main = pd.read_excel(main_uploader)
+                _ = process_and_classify_sku_df(df_up_main)
+                st.session_state.raw_sku_input = df_up_main
+                st.session_state.veri_kaynagi_etiketi = f"Yüklenen Dosya: {main_uploader.name}"
+                st.session_state.last_uploaded_sig = f"{main_uploader.name}_{main_uploader.size}"
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Yüklenen dosya doğrulanamadı: {exc}")
+
+        # Boş / Örnek Şablon İndirme
+        blank_excel = io.BytesIO()
+        with pd.ExcelWriter(blank_excel, engine="openpyxl") as writer:
+            get_blank_template_df().to_excel(writer, index=False, sheet_name="SKU_Veri_Sablonu")
+        st.download_button(
+            label="📥 Boş Veri Giriş Şablonu İndir (.xlsx)",
+            data=blank_excel.getvalue(),
+            file_name="Karanlik_Depo_Veri_Sablonu.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True
+        )
+
+        st.divider()
+        st.caption("Veya sunum/test amacıyla tek tıkla 85 ürünlük örnek endüstriyel veri setini yükleyebilirsiniz:")
+        if st.button("🧪 Hazır Demo Senaryo Verisini Yükle (85 SKU)", use_container_width=True):
+            st.session_state.raw_sku_input = generate_demo_sku_data()
+            st.session_state.veri_kaynagi_etiketi = "Demo Endüstriyel Senaryo Veri Seti (85 SKU)"
+            st.rerun()
+
+    with col_in2:
+        st.subheader("2️⃣ Uygulama İçinden Elle SKU / Ürün Gir")
+        st.caption("Aşağıdaki tabloya doğrudan ürün satırları ekleyebilir, mevcut değerleri değiştirebilir ve **Analizi Başlat** butonuna basabilirsiniz.")
+        
+        edited_init_df = st.data_editor(
+            get_blank_template_df(),
+            num_rows="dynamic",
+            use_container_width=True,
+            height=290,
+            key="init_data_editor"
+        )
+        
+        if st.button("🚀 Girilen Verilerle MILP & 3B Analizi Başlat", type="primary", use_container_width=True):
+            try:
+                _ = process_and_classify_sku_df(edited_init_df)
+                st.session_state.raw_sku_input = edited_init_df.copy()
+                st.session_state.veri_kaynagi_etiketi = f"Manuel Girilen Veri Seti ({len(edited_init_df)} Satır)"
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Veri giriş hatası: {exc}")
+
+    st.stop()
+
+# -----------------------------------------------------------------------------
+# 6. AKTİF VERİYİ SINIFLANDIR & YÖNEYLEM ARAŞTIRMASI (MILP) ÇÖZÜCÜYÜ ÇALIŞTIR
+# -----------------------------------------------------------------------------
+try:
+    df_sku = process_and_classify_sku_df(st.session_state.raw_sku_input)
+except Exception as exc:
+    st.error(f"Aktif veri seti işlenirken hata oluştu: {exc}")
+    if st.button("Başa Dön"):
+        st.session_state.raw_sku_input = None
+        st.rerun()
+    st.stop()
+
 alan_m2 = depo_en * depo_boy
 std_df = df_sku[df_sku["Uzunluk_cm"] <= 300]
 uzun_sku_sayisi = int((df_sku["Uzunluk_cm"] > 300).sum())
-max_agirlik = float(std_df["Net_Agirlik_kg"].max()) if len(std_df) > 0 else 300.0
-sku_sayisi_std = len(std_df)
-stok_derinlik_orani = float(std_df["Stok_Adedi"].sum() / max(sku_sayisi_std, 1))
+max_agirlik = float(std_df["Net_Agirlik_kg"].max()) if len(std_df) > 0 else 250.0
+ortalama_yuk_kg = float(std_df["Net_Agirlik_kg"].mean()) if len(std_df) > 0 else 200.0
+sku_sayisi_std = max(len(std_df), 1)
+stok_derinlik_orani = float(std_df["Stok_Adedi"].sum() / sku_sayisi_std)
 is_brownfield = 1 if "Brownfield" in kurulum_tipi else 0
 
-hucre_kapasitesi = max(int((alan_m2 * (tavan_yukseklik / 2.2)) / 46.5), 480)
+konsol_genislik = max(6.5, depo_en * 0.14) if uzun_sku_sayisi > 0 else 0.0
+ana_depo_en = max(depo_en - konsol_genislik - 2.5, 18.0)
+ana_depo_boy = max(depo_boy - 18.0, 22.0)
+raf_yukseklik = max(6.0, tavan_yukseklik - 1.5)
+vardiya_suresi_sn = 16 * 3600
 
-mimariler = [
+mimariler_base = [
     {
         "kod": "ASRS-HB",
         "ad": "High-Bay AS/RS İstif Vinci",
         "min_tavan": 16, "max_tavan": 30,
         "max_yuk_kg": 1500,
-        "gunluk_kapasite": int(alan_m2 * 0.72),
-        "enerji_kwh_baz": 420.0,
+        "modul_genislik_m": 5.2,
+        "hucre_derinlik_m": 1.35,
+        "kat_yukseklik_m": 1.65,
         "cevrim_sn": 29.0,
-        "ekipman_adet": 4,
         "ekipman_birim_fiyat": 165000,
         "raf_birim_fiyat": 195,
+        "birim_enerji_kwh_saat": 14.5,
         "brownfield_uygun": 0,
         "uygunluk_notu": "Yüksek tavan (>=16m) ve ağır palet (>400kg) için maksimum dikey hacim."
     },
@@ -198,12 +360,13 @@ mimariler = [
         "ad": "4-Yönlü Palet Mekik Sistemi",
         "min_tavan": 10, "max_tavan": 24,
         "max_yuk_kg": 1200,
-        "gunluk_kapasite": int(alan_m2 * 0.92),
-        "enerji_kwh_baz": 310.0,
+        "modul_genislik_m": 4.8,
+        "hucre_derinlik_m": 1.30,
+        "kat_yukseklik_m": 1.60,
         "cevrim_sn": 21.0,
-        "ekipman_adet": 6,
         "ekipman_birim_fiyat": 92000,
         "raf_birim_fiyat": 185,
+        "birim_enerji_kwh_saat": 6.8,
         "brownfield_uygun": 1,
         "uygunluk_notu": "Koridorlar arası çok yönlü robotlarla yüksek sipariş hızı ve ağır palet dengesi."
     },
@@ -212,12 +375,13 @@ mimariler = [
         "ad": "Çok Derinlikli Mekik (Multi-Deep Shuttle AS/RS)",
         "min_tavan": 10, "max_tavan": 22,
         "max_yuk_kg": 1000,
-        "gunluk_kapasite": int(alan_m2 * 0.78),
-        "enerji_kwh_baz": 295.0,
+        "modul_genislik_m": 6.4,
+        "hucre_derinlik_m": 1.25,
+        "kat_yukseklik_m": 1.60,
         "cevrim_sn": 25.0,
-        "ekipman_adet": 5,
         "ekipman_birim_fiyat": 98000,
         "raf_birim_fiyat": 175,
+        "birim_enerji_kwh_saat": 7.4,
         "brownfield_uygun": 1,
         "uygunluk_notu": "Yüksek stok derinliğine sahip ürün gruplarında maksimum doluluk oranı."
     },
@@ -226,12 +390,13 @@ mimariler = [
         "ad": "Otonom AMR + Yüksek Yoğunluklu Mobil Raf",
         "min_tavan": 8, "max_tavan": 16,
         "max_yuk_kg": 600,
-        "gunluk_kapasite": int(alan_m2 * 0.85),
-        "enerji_kwh_baz": 245.0,
+        "modul_genislik_m": 4.4,
+        "hucre_derinlik_m": 1.25,
+        "kat_yukseklik_m": 1.55,
         "cevrim_sn": 24.0,
-        "ekipman_adet": 10,
         "ekipman_birim_fiyat": 44000,
         "raf_birim_fiyat": 150,
+        "birim_enerji_kwh_saat": 3.1,
         "brownfield_uygun": 1,
         "uygunluk_notu": "Alçak/orta tavanlı binalarda esnek rota ve modüler genişleme avantajı."
     },
@@ -240,12 +405,13 @@ mimariler = [
         "ad": "Miniload AS/RS (KLT Kutu İstif Vinci)",
         "min_tavan": 8, "max_tavan": 20,
         "max_yuk_kg": 120,
-        "gunluk_kapasite": int(alan_m2 * 1.15),
-        "enerji_kwh_baz": 210.0,
+        "modul_genislik_m": 3.2,
+        "hucre_derinlik_m": 0.65,
+        "kat_yukseklik_m": 0.55,
         "cevrim_sn": 16.0,
-        "ekipman_adet": 5,
         "ekipman_birim_fiyat": 82000,
-        "raf_birim_fiyat": 140,
+        "raf_birim_fiyat": 135,
+        "birim_enerji_kwh_saat": 5.2,
         "brownfield_uygun": 1,
         "uygunluk_notu": "Hafif KLT plastik kutu ve küçük parça siparişlerinde ultra hızlı toplama."
     },
@@ -254,40 +420,115 @@ mimariler = [
         "ad": "Küp Tabanlı Otomatik Depolama (Cube Storage)",
         "min_tavan": 8, "max_tavan": 14,
         "max_yuk_kg": 45,
-        "gunluk_kapasite": int(alan_m2 * 1.25),
-        "enerji_kwh_baz": 175.0,
+        "modul_genislik_m": 2.6,
+        "hucre_derinlik_m": 0.65,
+        "kat_yukseklik_m": 0.45,
         "cevrim_sn": 14.0,
-        "ekipman_adet": 14,
         "ekipman_birim_fiyat": 32000,
-        "raf_birim_fiyat": 165,
+        "raf_birim_fiyat": 155,
+        "birim_enerji_kwh_saat": 1.9,
         "brownfield_uygun": 1,
         "uygunluk_notu": "Çok yüksek SKU çeşitliliği ve hafif ürünlerde en yüksek alan sıkıştırması."
     }
 ]
 
-def hesapla_mimari_capex(m):
-    zemin_birim = 22 if is_brownfield else 48
-    sokum_maliyeti = (alan_m2 * 18) if is_brownfield else 0
-    return (
-        hucre_kapasitesi * m["raf_birim_fiyat"]
-        + m["ekipman_adet"] * m["ekipman_birim_fiyat"]
-        + int(depo_boy + 5) * 1650
-        + 96000 + 552000 + 87000 + 38000
-        + alan_m2 * (zemin_birim + 32)
-        + sokum_maliyeti
-        + uzun_sku_sayisi * 3200
-        + 85000
-    )
+def build_bom_for_architecture(m):
+    koridor_sayisi = max(2, int(ana_depo_en / m["modul_genislik_m"]))
+    raf_kat_sayisi = max(3, int(raf_yukseklik / m["kat_yukseklik_m"]))
+    boyuna_goz = max(10, int(ana_depo_boy / m["hucre_derinlik_m"]))
+    
+    if m["kod"] == "CUBE-STORAGE":
+        hucre_kapasitesi = int((ana_depo_en * ana_depo_boy / 0.48) * raf_kat_sayisi * 0.82)
+    else:
+        hucre_kapasitesi = koridor_sayisi * 2 * boyuna_goz * raf_kat_sayisi
 
-for m in mimariler:
-    m["capex"] = hesapla_mimari_capex(m)
+    bir_ekipman_gunluk_kap = max(int((vardiya_suresi_sn / m["cevrim_sn"]) * 0.85), 1)
+    talep_bazli_ekipman = int(np.ceil(gunluk_siparis_hedefi / bir_ekipman_gunluk_kap))
+    
+    if m["kod"] in ["ASRS-HB", "MINILOAD-KLT"]:
+        ekipman_adet = max(koridor_sayisi, talep_bazli_ekipman)
+    else:
+        ekipman_adet = max(4, talep_bazli_ekipman + 1)
+
+    gunluk_kapasite = ekipman_adet * bir_ekipman_gunluk_kap
+
+    ort_kaldirma_m = raf_yukseklik * 0.55
+    tek_cevrim_pot_kwh = (ortalama_yuk_kg * 9.81 * ort_kaldirma_m) / 3_600_000.0
+    gunluk_pot_enerji_kwh = tek_cevrim_pot_kwh * gunluk_siparis_hedefi
+    rejeneratif_geri_kazanim_kwh = (gunluk_pot_enerji_kwh * 0.28 * 18.0) if rejeneratif_mod else 0.0
+
+    gunluk_baz_enerji_kwh = ekipman_adet * m["birim_enerji_kwh_saat"] * 16.0
+    aydinlatma_kwh = 0.0 if karanlik_mod else (alan_m2 * 0.018 * 16.0)
+    net_gunluk_enerji_kwh = max(gunluk_baz_enerji_kwh + aydinlatma_kwh - rejeneratif_geri_kazanim_kwh, 45.0)
+
+    zemin_birim = 22 if is_brownfield else 48
+    zemin_aciklama = "8. Mevcut Zemin Lazer Şap & Epoksi Revizyonu (Brownfield)" if is_brownfield else "8. Endüstriyel Epoksi Zemin Kaplaması (Greenfield Lazer Şap)"
+
+    if m["kod"] in ["MINILOAD-KLT", "CUBE-STORAGE"]:
+        konveyor_adi = "3. Akıllı KLT Plastik Kutu & Hafif Makaralı Konveyör Hattı"
+        konveyor_birim = 980
+        vrc_adi = "4. Yüksek Hızlı Kutu Dikey Asansörü & Otomatik Etiketleme"
+        vrc_tutar = 64000
+    else:
+        konveyor_adi = "3. Ağır Hizmet Zincirli & Palet Tampon Konveyör Hatları"
+        konveyor_birim = 1650
+        vrc_adi = "4. Dikey Palet Asansörü (VRC) & Otomatik Streç Hattı"
+        vrc_tutar = 96000
+
+    if m["kod"] == "AMR-DENSE":
+        destek_arac_adet = max(1, int(np.ceil(uzun_sku_sayisi / 8)))
+        destek_arac_adi = "5. Uzun Yük (>300cm) 4-Yönlü Yan Yükleyici (Sideloader)"
+        destek_birim = 52000
+    else:
+        destek_arac_adet = max(2, int(np.ceil(gunluk_siparis_hedefi / 450)))
+        destek_arac_adi = "5. Sevkiyat Besleme AMR Filosu & Sideloader Forklift"
+        destek_birim = 44000
+
+    sarj_istasyon_adet = max(2, int(np.ceil((ekipman_adet + destek_arac_adet) / 3)))
+    uzun_modul_adet = max(uzun_sku_sayisi, 1) if uzun_sku_sayisi > 0 else 0
+
+    items = [
+        {"Kalem": f"1. Ana Depolama Yapısı ({koridor_sayisi} Koridor × {raf_kat_sayisi} Kat)", "Miktar": f"{hucre_kapasitesi:,} Göz", "Birim": m["raf_birim_fiyat"], "Toplam": hucre_kapasitesi * m["raf_birim_fiyat"]},
+        {"Kalem": f"2. Ana Otomasyon Ekipmanı ({m['ad']})", "Miktar": f"{ekipman_adet} Ünite", "Birim": m["ekipman_birim_fiyat"], "Toplam": ekipman_adet * m["ekipman_birim_fiyat"]},
+        {"Kalem": konveyor_adi, "Miktar": f"{int(depo_boy + 5)} Metre", "Birim": konveyor_birim, "Toplam": int(depo_boy + 5) * konveyor_birim},
+        {"Kalem": vrc_adi, "Miktar": "2 Set", "Birim": vrc_tutar // 2, "Toplam": vrc_tutar},
+        {"Kalem": destek_arac_adi, "Miktar": f"{destek_arac_adet} Araç", "Birim": destek_birim, "Toplam": destek_arac_adet * destek_birim},
+        {"Kalem": "6. Lityum-İyon Fırsat Şarjı & Yangın Yalıtımlı Şarj Odası", "Miktar": f"{sarj_istasyon_adet} İstasyon + Oda", "Birim": 14500, "Toplam": sarj_istasyon_adet * 14500},
+        {"Kalem": "7. Yeşil Enerji Rejeneratif Frenleme & UPS Güç Ünitesi", "Miktar": "1 Sistem", "Birim": 38000 if rejeneratif_mod else 18000, "Toplam": 38000 if rejeneratif_mod else 18000},
+        {"Kalem": zemin_aciklama, "Miktar": f"{alan_m2:,} m²", "Birim": zemin_birim, "Toplam": alan_m2 * zemin_birim},
+        {"Kalem": "9. Güvenlik Çitleri, Işık Perdeleri & Raf İçi Sprinkler", "Miktar": f"{alan_m2:,} m²", "Birim": 32, "Toplam": alan_m2 * 32},
+        {"Kalem": "10. >300 cm Konsol Raf (Cantilever) Modülleri (7. Modül)", "Miktar": f"{uzun_modul_adet} Modül", "Birim": 3200, "Toplam": uzun_modul_adet * 3200},
+        {"Kalem": "11. WMS / WCS Depo Kontrol Yazılımı & SAP Entegrasyonu", "Miktar": "1 Lisans Paketi", "Birim": 85000, "Toplam": 85000},
+    ]
+    if is_brownfield:
+        items.append({"Kalem": "12. Mevcut Konvansiyonel Raf Söküm & Saha Hazırlık", "Miktar": f"{alan_m2:,} m²", "Birim": 18, "Toplam": alan_m2 * 18})
+
+    df_b = pd.DataFrame(items)
+    capex_val = int(df_b["Toplam"].sum())
+    return {
+        "koridor_sayisi": koridor_sayisi,
+        "raf_kat_sayisi": raf_kat_sayisi,
+        "hucre_kapasitesi": hucre_kapasitesi,
+        "ekipman_adet": ekipman_adet,
+        "gunluk_kapasite": gunluk_kapasite,
+        "net_gunluk_enerji_kwh": net_gunluk_enerji_kwh,
+        "rejeneratif_geri_kazanim_kwh": rejeneratif_geri_kazanim_kwh,
+        "capex": capex_val,
+        "df_bom": df_b
+    }
+
+mimariler = []
+for base_m in mimariler_base:
+    m_copy = dict(base_m)
+    m_copy.update(build_bom_for_architecture(base_m))
+    mimariler.append(m_copy)
 
 w_sum = max(w_enerji_raw + w_zaman_raw + w_maliyet_raw, 0.001)
 w1 = w_enerji_raw / w_sum
 w2 = w_zaman_raw / w_sum
 w3 = w_maliyet_raw / w_sum
 
-e_vals = np.array([m["enerji_kwh_baz"] for m in mimariler], dtype=float)
+e_vals = np.array([m["net_gunluk_enerji_kwh"] for m in mimariler], dtype=float)
 t_vals = np.array([m["cevrim_sn"] for m in mimariler], dtype=float)
 c_vals = np.array([m["capex"] for m in mimariler], dtype=float)
 
@@ -386,74 +627,38 @@ else:
 secilen_mimari = mimariler[secilen_idx]
 secilen_teknoloji = secilen_mimari["ad"]
 tech_kod = secilen_mimari["kod"]
+hucre_kapasitesi = secilen_mimari["hucre_kapasitesi"]
 sistem_gunluk_kapasitesi = secilen_mimari["gunluk_kapasite"]
-
-tasarruf_orani = round(10.5 + (1.0 - e_norm[secilen_idx]) * 6.5, 1)
-if karanlik_mod:
-    tasarruf_orani += 13.4
-if rejeneratif_mod:
-    tasarruf_orani += 9.2
-tasarruf_orani = round(tasarruf_orani, 1)
-
-zemin_birim_fiyat = 22 if is_brownfield else 48
-zemin_aciklama = "8. Mevcut Zemin Lazer Şap & Epoksi Revizyonu (Brownfield)" if is_brownfield else "8. Endüstriyel Epoksi Zemin Kaplaması (Greenfield Lazer Şap)"
-
-bom_items = [
-    {"Kalem": "1. Ana Depolama Yapısı (Çelik Raf / Kule / Grid)", "Miktar": f"{hucre_kapasitesi} Göz", "Birim": secilen_mimari["raf_birim_fiyat"], "Toplam": hucre_kapasitesi * secilen_mimari["raf_birim_fiyat"]},
-    {"Kalem": f"2. Ana Otomasyon Ekipmanı ({secilen_teknoloji})", "Miktar": f"{secilen_mimari['ekipman_adet']} Ünite", "Birim": secilen_mimari["ekipman_birim_fiyat"], "Toplam": secilen_mimari["ekipman_adet"] * secilen_mimari["ekipman_birim_fiyat"]},
-    {"Kalem": "3. Ağır Hizmet Zincirli & KLT Kutu Konveyör Hatları", "Miktar": f"{int(depo_boy + 5)} Metre", "Birim": 1650, "Toplam": int(depo_boy + 5) * 1650},
-    {"Kalem": "4. Dikey Palet/Kutu Asansörü (VRC) & Otomatik Streç Hattı", "Miktar": "2 Set", "Birim": 48000, "Toplam": 96000},
-    {"Kalem": "5. Otonom AMR Filosu / VNA & 4 Yönlü Sideloader Forklift", "Miktar": "12 Araç", "Birim": 46000, "Toplam": 552000},
-    {"Kalem": "6. Lityum-İyon Fırsat Şarjı & Yangın Yalıtımlı Şarj Odası", "Miktar": "6 İstasyon + Oda", "Birim": 14500, "Toplam": 87000},
-    {"Kalem": "7. Yeşil Enerji Rejeneratif Frenleme & UPS Güç Ünitesi", "Miktar": "1 Sistem", "Birim": 38000, "Toplam": 38000},
-    {"Kalem": zemin_aciklama, "Miktar": f"{alan_m2} m²", "Birim": zemin_birim_fiyat, "Toplam": alan_m2 * zemin_birim_fiyat},
-    {"Kalem": "9. Güvenlik Çitleri, Işık Perdeleri & Raf İçi Sprinkler", "Miktar": f"{alan_m2} m²", "Birim": 32, "Toplam": alan_m2 * 32},
-    {"Kalem": "10. >300 cm Konsol Raf (Cantilever) Modülleri (7. Modül)", "Miktar": f"{uzun_sku_sayisi} Modül", "Birim": 3200, "Toplam": uzun_sku_sayisi * 3200},
-    {"Kalem": "11. WMS / WCS Depo Kontrol Yazılımı & SAP Entegrasyonu", "Miktar": "1 Lisans Paketi", "Birim": 85000, "Toplam": 85000},
-]
-if is_brownfield:
-    bom_items.append({"Kalem": "12. Mevcut Konvansiyonel Raf Söküm & Saha Hazırlık", "Miktar": f"{alan_m2} m²", "Birim": 18, "Toplam": alan_m2 * 18})
-
-df_bom = pd.DataFrame(bom_items)
-toplam_capex = int(df_bom["Toplam"].sum())
+df_bom = secilen_mimari["df_bom"]
+toplam_capex = secilen_mimari["capex"]
 butce_farki = musteri_butcesi - toplam_capex
 
-# -----------------------------------------------------------------------------
-# 5. ÜST BAŞLIK & KPI ÖZET KARTLARI
-# -----------------------------------------------------------------------------
-mod_etiketi = f"🎛️ Manuel What-If Modu (MILP Önerisi: {mimariler[milp_optimal_idx]['kod']})" if manuel_mod_aktif else f"⚡ Çok Amaçlı MILP Çözücü (Z = {milp_obj_degeri:.3f})"
+konvansiyonel_gunluk_kwh = (alan_m2 * 0.018 * 16.0) + (gunluk_siparis_hedefi * 0.24) + 180.0
+secilen_gunluk_kwh = secilen_mimari["net_gunluk_enerji_kwh"]
+tasarruf_orani = round(max(((konvansiyonel_gunluk_kwh - secilen_gunluk_kwh) / max(konvansiyonel_gunluk_kwh, 1)) * 100, 8.0), 1)
+yillik_kwh_tasarruf = int(max((konvansiyonel_gunluk_kwh - secilen_gunluk_kwh) * 300, 12000))
 
-st.markdown(f"""
-<div class="main-banner">
-    <div class="main-title">🏭 Akıllı Karanlık Depo Karar Destek & 3B Dijital İkiz Platformu</div>
-    <div class="sub-title">Operasyonel Verimlilik, Yeşil Lojistik (Enerji & Karbon Minimizasyonu) ve Döngüsel Tesis Dönüşümü Karar Destek Sistemi</div>
-    <div>
-        <span class="badge badge-green">🌱 Yeşil Depo & CO₂ Azaltımı</span>
-        <span class="badge badge-blue">🏗️ {kurulum_tipi}</span>
-        <span class="badge badge-amber">{mod_etiketi}</span>
-        <span class="badge badge-purple">🤖 7 Global AS/RS Mimarisi Aktif</span>
-    </div>
-</div>
-""", unsafe_allow_html=True)
-
+# -----------------------------------------------------------------------------
+# 7. KPI ÖZET KARTLARI
+# -----------------------------------------------------------------------------
 kpi1, kpi2, kpi3, kpi4 = st.columns(4)
 with kpi1:
     st.metric(
         label="MANUEL SEÇİLEN TEKNOLOJİ" if manuel_mod_aktif else "MILP OPTİMAL DEPO TEKNOLOJİSİ",
         value=secilen_teknoloji,
-        delta=f"{hucre_kapasitesi} Raf Gözü | {secilen_mimari['cevrim_sn']:.0f} sn/çevrim"
+        delta=f"{secilen_mimari['koridor_sayisi']} Koridor | {secilen_mimari['ekipman_adet']} Ünite | {hucre_kapasitesi:,} Göz"
     )
 with kpi2:
     st.metric(
         label="YEŞİL ENERJİ TASARRUFU",
         value=f"%{tasarruf_orani:.1f}",
-        delta="MILP + Rejeneratif + Karanlık Mod"
+        delta=f"{yillik_kwh_tasarruf:,} kWh/Yıl Tasarruf"
     )
 with kpi3:
     st.metric(
         label="OPERASYONEL HACİM",
         value=f"{gunluk_siparis_hedefi:,} Ünite/Gün",
-        delta=f"{uzun_sku_sayisi} SKU Konsol Raf (>300cm)"
+        delta=f"Kapasite: {sistem_gunluk_kapasitesi:,} Ünite/Gün"
     )
 with kpi4:
     st.metric(
@@ -466,24 +671,59 @@ with kpi4:
 st.divider()
 
 # -----------------------------------------------------------------------------
-# 6. ANA SEKMELER
+# 8. ANA SEKMELER
 # -----------------------------------------------------------------------------
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "📊 1. Veri & Ürün Matrisi",
+    "📊 1. Veri & Canlı SKU Düzenleyici",
     "⚙️ 2. MILP Optimizasyon & 7 Mimari",
     "🧊 3. 3B CAD Dijital İkiz & Canlı Simülasyon",
     "💰 4. Anahtar Teslim Maliyet & Şarj BOM",
     "🌱 5. Yeşil Depo (ESG), Kriz & NPV/ROI"
 ])
 
-# --- TAB 1: VERİ & ÜRÜN MATRİSİ ---
+# --- TAB 1: VERİ & CANLI SKU DÜZENLEYİCİ ---
 with tab1:
-    st.subheader("📊 Depo Ürün & SKU Envanter Matrisi")
-    c1, c2, c3 = st.columns(3)
-    c1.info(f"**Toplam Aktif SKU:** {len(df_sku)} Çeşit Ürün (Maks. Standart Yük: {max_agirlik:.1f} kg)")
-    c2.warning(f"**Standart Dışı Uzun Yük (>300 cm):** {uzun_sku_sayisi} SKU (7. Modül: Özel Konsol Bölgesi)")
-    c3.success(f"**Günlük Toplam Sipariş Talebi:** {df_sku['Gunluk_Siparis'].sum():,} Adet/Gün")
-    st.dataframe(df_sku, use_container_width=True, height=400)
+    st.subheader("📊 Depo Ürün & SKU Envanter Matrisi (Canlı Düzenlenebilir)")
+    st.caption(f"📌 **Aktif Veri Kaynağı:** {st.session_state.veri_kaynagi_etiketi} | Tablodaki hücreleri doğrudan düzenleyebilir veya yeni satır ekleyebilirsiniz.")
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.info(f"**Toplam Aktif SKU:** {len(df_sku)} Çeşit (Maks: {max_agirlik:.1f} kg)")
+    c2.warning(f"**Uzun Yük (>300 cm):** {uzun_sku_sayisi} SKU (7. Modül)")
+    c3.success(f"**Tablo Günlük Talebi:** {int(df_sku['Gunluk_Siparis'].sum()):,} Adet/Gün")
+
+    sample_excel = io.BytesIO()
+    with pd.ExcelWriter(sample_excel, engine="openpyxl") as writer:
+        df_sku[["SKU_Kodu", "Urun_Adi", "Uzunluk_cm", "Genislik_cm", "Yukseklik_cm", "Net_Agirlik_kg", "Gunluk_Siparis", "Stok_Adedi"]].to_excel(
+            writer, index=False, sheet_name="SKU_Verileri"
+        )
+    c4.download_button(
+        label="📥 Güncel SKU Tablosunu İndir (.xlsx)",
+        data=sample_excel.getvalue(),
+        file_name="Guncel_SKU_Envanter_Listesi.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+    editable_cols = ["SKU_Kodu", "Urun_Adi", "Uzunluk_cm", "Genislik_cm", "Yukseklik_cm", "Net_Agirlik_kg", "Gunluk_Siparis", "Stok_Adedi"]
+    updated_sku_table = st.data_editor(
+        df_sku[editable_cols],
+        num_rows="dynamic",
+        use_container_width=True,
+        height=340,
+        key="live_sku_editor"
+    )
+
+    col_btn1, col_btn2 = st.columns([1.2, 2.8])
+    if col_btn1.button("🔄 Tablo Değişikliklerini Uygula & Yeniden Çöz", type="primary", use_container_width=True):
+        try:
+            _ = process_and_classify_sku_df(updated_sku_table)
+            st.session_state.raw_sku_input = updated_sku_table.copy()
+            st.session_state.veri_kaynagi_etiketi = f"Canlı Düzenlenen Veri Seti ({len(updated_sku_table)} SKU)"
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Güncelleme hatası: {exc}")
+
+    with st.expander("📈 Otomatik Hesaplanan ABC-Pareto Sınıflandırma Çıktısını Görüntüle"):
+        st.dataframe(df_sku[["SKU_Kodu", "Urun_Adi", "Gunluk_Siparis", "Kumulatif_Siparis_Payi", "ABC_Sinifi", "Yuk_Tipi"]], use_container_width=True, hide_index=True)
 
 # --- TAB 2: MILP OPTİMİZASYON & 7 MİMARİ ---
 with tab2:
@@ -498,11 +738,11 @@ with tab2:
     else:
         st.success(
             f"**SciPy MILP Çözücü Sonucu ({milp_mod_aciklama}):** "
-            f"Amaç Fonksiyonu $Z = {milp_obj_degeri:.3f}$ ile **{secilen_teknoloji}** ($y_{{{secilen_idx+1}}} = 1$) optimal seçildi. "
-            f"({secilen_mimari['uygunluk_notu']})"
+            f"Amaç Fonksiyonu $Z = {milp_obj_degeri:.3f}$ ile **{secilen_teknoloji}** ($y_{{{secilen_idx+1}}} = 1$, "
+            f"{secilen_mimari['koridor_sayisi']} Koridor, {secilen_mimari['ekipman_adet']} Ünite) optimal seçildi."
         )
     
-    st.subheader("🧮 7 Depo Sistem Modülü — MILP Karar Değişkenleri & Kısıt Değerlendirmesi")
+    st.subheader("🧮 7 Depo Sistem Modülü — Dinamik Boyutlandırma & MILP Karar Tablosu")
     karsilastirma_rows = []
     for idx, m in enumerate(mimariler):
         if idx == secilen_idx and manuel_mod_aktif:
@@ -519,6 +759,7 @@ with tab2:
             "Depo Sistem Mimarisi": m["ad"],
             "MILP Kararı": durum_ikon,
             "Amaç Skoru (Z)": round(float(obj_c[idx]), 3),
+            "Boyutlandırma (Koridor / Ünite)": f"{m['koridor_sayisi']} Koridor / {m['ekipman_adet']} Ünite",
             "Tavan / Maks. Yük": f"{m['min_tavan']}-{m['max_tavan']}m / {m['max_yuk_kg']}kg",
             "Günlük Kapasite": f"{m['gunluk_kapasite']:,} Ünite",
             "Tahmini CAPEX": f"{m['capex']:,.0f} €",
@@ -529,6 +770,7 @@ with tab2:
         "Depo Sistem Mimarisi": "Konsol Raf (Cantilever) + 4-Yönlü Yan Yükleyici",
         "MILP Kararı": f"✅ AKTİF ({uzun_sku_sayisi} SKU)",
         "Amaç Skoru (Z)": 0.0,
+        "Boyutlandırma (Koridor / Ünite)": f"{uzun_sku_sayisi} Modül / Özel Zon",
         "Tavan / Maks. Yük": "Özel Bölge / >300 cm",
         "Günlük Kapasite": "Uzun Yük Hattı",
         "Tahmini CAPEX": f"{uzun_sku_sayisi * 3200:,.0f} €",
@@ -555,11 +797,11 @@ with tab2:
     with col_t2_2:
         st.subheader("2. Malzeme Elleçleme Zinciri (MHE) Seçim Kuralları")
         mhe_rules = pd.DataFrame([
-            {"Bölge / Akış": "Ana Depolama Çekirdeği", "Seçilen Ekipman": f"{secilen_teknoloji} ({tech_kod})", "Verimlilik & Yeşil Gerekçe": f"{kurulum_tipi} | Tavan {tavan_yukseklik}m, max yük {max_agirlik:.1f} kg."},
-            {"Bölge / Akış": "Yatay Palet & Kutu Transferi", "Seçilen Ekipman": "Ağır Hizmet Zincirli Konveyör + KLT Makaralı Konveyör", "Verimlilik & Yeşil Gerekçe": "Boşta çalışma sensörlü (uyku modlu) akıllı konveyör tamponlaması."},
-            {"Bölge / Akış": "Sevkiyat & Tampon Besleme", "Seçilen Ekipman": "Otonom AMR Filosu (SLAM Navigasyonlu)", "Verimlilik & Yeşil Gerekçe": "Esnek rota ve vardiya bağımsız otomatik besleme."},
+            {"Bölge / Akış": "Ana Depolama Çekirdeği", "Seçilen Ekipman": f"{secilen_teknoloji} ({secilen_mimari['koridor_sayisi']} Koridor, {secilen_mimari['ekipman_adet']} Ünite)", "Verimlilik & Yeşil Gerekçe": f"{kurulum_tipi} | Tavan {tavan_yukseklik}m, max yük {max_agirlik:.1f} kg."},
+            {"Bölge / Akış": "Yatay Palet & Kutu Transferi", "Seçilen Ekipman": df_bom.iloc[2]["Kalem"].replace("3. ", ""), "Verimlilik & Yeşil Gerekçe": "Boşta çalışma sensörlü (uyku modlu) akıllı konveyör tamponlaması."},
+            {"Bölge / Akış": "Sevkiyat & Tampon Besleme", "Seçilen Ekipman": df_bom.iloc[4]["Kalem"].replace("5. ", ""), "Verimlilik & Yeşil Gerekçe": "Çifte ekipman maliyetini önleyen optimize edilmiş sevkiyat filosu."},
             {"Bölge / Akış": "Uzun Yük Bölgesi (>300 cm)", "Seçilen Ekipman": "Konsol Raf (Cantilever) + 4-Yönlü Yan Yükleyici (Sideloader)", "Verimlilik & Yeşil Gerekçe": f"{uzun_sku_sayisi} adet >300 cm SKU standart palet gözüne sığmadığı için ayrıldı."},
-            {"Bölge / Akış": "Yeşil Enerji & Batarya Yönetimi", "Seçilen Ekipman": "Lityum-İyon Fırsat Şarjı & Rejeneratif Frenleme Ünitesi", "Verimlilik & Yeşil Gerekçe": "Frenleme enerjisini şebekeye geri kazandırarak %9.2 ek elektrik tasarrufu sağlar."}
+            {"Bölge / Akış": "Yeşil Enerji & Batarya Yönetimi", "Seçilen Ekipman": "Lityum-İyon Fırsat Şarjı & Rejeneratif Frenleme Ünitesi", "Verimlilik & Yeşil Gerekçe": f"Dikey potansiyel enerji geri kazanımıyla günlük {secilen_mimari['rejeneratif_geri_kazanim_kwh']:.1f} kWh iade sağlar."}
         ])
         st.table(mhe_rules)
 
@@ -571,9 +813,9 @@ with tab2:
     with ozet_col1:
         st.info(
             f"**1. Bina Yüksekliğinden Maksimum Alan Kazancı**\n\n"
-            f"Depo tavan yüksekliğiniz (**{tavan_yukseklik} m**) klasik raflar için fazla yüksek. "
-            f"Matematiksel optimizasyonla seçilen **{secilen_teknoloji}**, koridor boşluklarını azaltarak "
-            f"aynı taban alanında **%90'a varan hacim verimliliği** sağlar."
+            f"Depo tavan yüksekliğiniz (**{tavan_yukseklik} m**) ve taban alanınız (**{alan_m2:,} m²**) için seçilen **{secilen_teknoloji}**, "
+            f"**{secilen_mimari['koridor_sayisi']} koridor ve {secilen_mimari['raf_kat_sayisi']} kat** dikey yerleşimle "
+            f"toplam **{hucre_kapasitesi:,} depolama gözü** oluşturur."
         )
         st.info(
             f"**2. Standart Dışı Uzun Ürünlere Özel Çözüm**\n\n"
@@ -585,7 +827,7 @@ with tab2:
         st.success(
             f"**3. Yüksek Hız ve Ağır Yük Dengesi**\n\n"
             f"Günlük yüksek sevkiyat hızınıza (**{gunluk_siparis_hedefi:,} ünite/gün**) ve ağır yük yapınıza (**{max_agirlik:.1f} kg'a kadar**) "
-            f"klasik forkliftler yetişemez. Seçilen sistem günlük **{sistem_gunluk_kapasitesi:,} ünite** kapasitesiyle siparişleri darboğazsız eritir."
+            f"uygun olarak boyutlandırılan **{secilen_mimari['ekipman_adet']} adet ana ünite**, günlük **{sistem_gunluk_kapasitesi:,} ünite** kapasiteyle darboğazı önler."
         )
         st.success(
             f"**4. Faturada Doğrudan Elektrik Tasarrufu**\n\n"
@@ -593,10 +835,10 @@ with tab2:
             f"robotların frenleme enerjisini geri kazanarak toplam elektrik tüketiminizde **%{tasarruf_orani:.1f}** net tasarruf sağlıyoruz."
         )
 
-# --- TAB 3: PROFESYONEL 3B CAD DİJİTAL İKİZ & GERÇEK ZAMANLI ANİMASYON ---
+# --- TAB 3: VERİYE BAĞLI PROFESYONEL 3B CAD DİJİTAL İKİZ & ANİMASYON ---
 with tab3:
     st.subheader(f"🧊 3B Endüstriyel Tesis Dijital İkizi & Canlı Akış — {secilen_teknoloji}")
-    st.caption("Çelik konstrüksiyon raf kolonları, ABC-Slotting zonları, >300 cm Konsol Raf kolları, sevkiyat rampaları (Dock) ve gerçek zamanlı hareketli robot/konveyör animasyonu.")
+    st.caption(f"Dinamik koridor yerleşimi ({secilen_mimari['koridor_sayisi']} koridor), SKU tablosundaki gerçek A/B/C stok oranları, >300 cm Konsol Raf kolları ve canlı robot animasyonu.")
     
     ctrl1, ctrl2, ctrl3, ctrl4 = st.columns([1.25, 1.15, 1.25, 1.25])
     show_shells = ctrl1.checkbox("3B Raf Bloklarını Göster", value=True)
@@ -621,7 +863,6 @@ with tab3:
 
     fig_3d = go.Figure()
 
-    # 1. Endüstriyel Epoksi Zemin Plakası & Dış Tesis Duvar Çerçevesi
     add_3d_box(fig_3d, 0, depo_en, 0, depo_boy, -0.35, 0.0, "#111827", opacity=0.92, name="Epoksi Zemin", showlegend=False)
     fig_3d.add_trace(go.Scatter3d(
         x=[0, depo_en, depo_en, 0, 0],
@@ -631,17 +872,26 @@ with tab3:
         line=dict(color="#64748b", width=5), showlegend=False
     ))
 
-    # 2. Ana Depolama Bölgesi ve Sağ Kenarda 7. Modül (Konsol Raf >300 cm)
-    konsol_genislik = max(6.5, depo_en * 0.14)
-    ana_raf_bitis_x = depo_en - konsol_genislik - 2.5
+    k_gen = max(6.5, depo_en * 0.14)
+    ana_raf_bitis_x = depo_en - k_gen - 2.5
     raf_baslangic_y = 14.0
     raf_bitis_y = depo_boy - 4.0
-    raf_yukseklik = max(6.0, tavan_yukseklik - 1.5)
 
-    n_blok = 4 if tech_kod != "CUBE-STORAGE" else 2
+    n_blok = int(np.clip(secilen_mimari["koridor_sayisi"], 2, 8)) if tech_kod != "CUBE-STORAGE" else 2
     toplam_blok_alani = ana_raf_bitis_x - 3.5
     koridor_bosluk = 2.0 if tech_kod in ["ASRS-HB", "4W-SHUTTLE", "MINILOAD-KLT"] else 1.3
-    blok_en = (toplam_blok_alani - (n_blok - 1) * koridor_bosluk) / n_blok
+    blok_en = max((toplam_blok_alani - (n_blok - 1) * koridor_bosluk) / n_blok, 1.8)
+
+    stok_by_abc = std_df.groupby("ABC_Sinifi")["Stok_Adedi"].sum()
+    tot_std_stok = max(stok_by_abc.sum(), 1)
+    oran_a = float(stok_by_abc.get("A (Hızlı)", 0) / tot_std_stok)
+    oran_b = float(stok_by_abc.get("B (Orta)", 0) / tot_std_stok)
+    oran_c = float(stok_by_abc.get("C (Yavaş)", 0) / tot_std_stok)
+
+    toplam_gorsel_palet = int(np.clip(hucre_kapasitesi / 16, 180, 520))
+    palet_per_blok_a = max(6, int((toplam_gorsel_palet * oran_a) / n_blok))
+    palet_per_blok_b = max(6, int((toplam_gorsel_palet * oran_b) / n_blok))
+    palet_per_blok_c = max(6, int((toplam_gorsel_palet * oran_c) / n_blok))
 
     np.random.seed(14)
     a_x, a_y, a_z = [], [], []
@@ -664,7 +914,6 @@ with tab3:
             add_3d_box(fig_3d, bx0, bx1, y_sinir_bc + 0.4, raf_bitis_y, 0.4, raf_yukseklik, "#64748b", opacity=0.14,
                        name="C-Zonu Raf Blokları (Yavaş)", showlegend=(b_idx == 0), legendgroup="zones")
 
-        # Çelik konstrüksiyon dikey kolon çizgileri (CAD detayı)
         if show_steel:
             for cy_post in np.linspace(raf_baslangic_y, raf_bitis_y, 6):
                 for cx_post in [bx0, bx1]:
@@ -672,17 +921,18 @@ with tab3:
                     col_y.extend([cy_post, cy_post, None])
                     col_z.extend([0.0, raf_yukseklik, None])
 
-        # ABC-Slotting palet/kutu hücreleri
-        for _ in range(30):
-            a_x.append(np.random.uniform(bx0 + 0.45, bx1 - 0.45))
+        for _ in range(palet_per_blok_a):
+            a_x.append(np.random.uniform(bx0 + 0.35, bx1 - 0.35))
             a_y.append(np.random.uniform(raf_baslangic_y + 0.7, y_sinir_ab - 0.5))
             a_z.append(np.random.uniform(1.0, raf_yukseklik * 0.55))
 
-            b_x.append(np.random.uniform(bx0 + 0.45, bx1 - 0.45))
+        for _ in range(palet_per_blok_b):
+            b_x.append(np.random.uniform(bx0 + 0.35, bx1 - 0.35))
             b_y.append(np.random.uniform(y_sinir_ab + 0.7, y_sinir_bc - 0.5))
             b_z.append(np.random.uniform(1.5, raf_yukseklik * 0.85))
 
-            c_x.append(np.random.uniform(bx0 + 0.45, bx1 - 0.45))
+        for _ in range(palet_per_blok_c):
+            c_x.append(np.random.uniform(bx0 + 0.35, bx1 - 0.35))
             c_y.append(np.random.uniform(y_sinir_bc + 0.7, raf_bitis_y - 0.6))
             c_z.append(np.random.uniform(raf_yukseklik * 0.35, raf_yukseklik - 0.5))
 
@@ -694,13 +944,12 @@ with tab3:
             legendgroup="zones", showlegend=True
         ))
 
-    # 3. 7. Modül: Konsol Raf (Cantilever) & Kolları
-    kx0 = depo_en - konsol_genislik - 0.8
+    kx0 = depo_en - k_gen - 0.8
     kx1 = depo_en - 0.8
     konsol_h = min(raf_yukseklik * 0.75, 11.0)
     if show_shells:
         add_3d_box(fig_3d, kx0, kx1, raf_baslangic_y, raf_bitis_y, 0.4, konsol_h, "#eab308", opacity=0.18,
-                   name="7. Modül: Konsol Raf (>300 cm)", showlegend=True, legendgroup="zones")
+                   name=f"7. Modül: Konsol Raf ({uzun_sku_sayisi} SKU)", showlegend=True, legendgroup="zones")
     for kz in [2.2, 4.8, 7.4]:
         if kz < konsol_h:
             fig_3d.add_trace(go.Scatter3d(
@@ -711,11 +960,10 @@ with tab3:
                 name=">300 cm Uzun Profil Stokları", legendgroup="zones", showlegend=(kz == 2.2)
             ))
 
-    # 4. ABC-Slotting Hücreleri
     for cls_name, x_arr, y_arr, z_arr, color_hex in [
-        ("A Sınıfı Palet/KLT (Hızlı)", a_x, a_y, a_z, "#f97316"),
-        ("B Sınıfı Palet/KLT (Orta)", b_x, b_y, b_z, "#38bdf8"),
-        ("C Sınıfı Palet/KLT (Yavaş)", c_x, c_y, c_z, "#94a3b8")
+        (f"A Sınıfı Palet/KLT (%{oran_a*100:.0f})", a_x, a_y, a_z, "#f97316"),
+        (f"B Sınıfı Palet/KLT (%{oran_b*100:.0f})", b_x, b_y, b_z, "#38bdf8"),
+        (f"C Sınıfı Palet/KLT (%{oran_c*100:.0f})", c_x, c_y, c_z, "#94a3b8")
     ]:
         fig_3d.add_trace(go.Scatter3d(
             x=x_arr, y=y_arr, z=z_arr,
@@ -725,7 +973,6 @@ with tab3:
             marker=dict(size=4.0, color=color_hex, symbol="square", opacity=0.9)
         ))
 
-    # 5. Ana Konveyör Hattı, Sevkiyat Rampaları (Dock) ve Şarj Odası
     fig_3d.add_trace(go.Scatter3d(
         x=[2.0, depo_en - 2.0], y=[10.2, 10.2], z=[0.6, 0.6],
         mode="lines", name="Ana Çıkış Konveyör Hattı",
@@ -739,15 +986,12 @@ with tab3:
     add_3d_box(fig_3d, 1.0, 4.5, 2.5, 8.0, 0.05, 2.8, "#ec4899", opacity=0.45,
                name="Lityum-İyon Şarj İstasyonu", showlegend=True, legendgroup="infra")
 
-    # 6. GERÇEK ZAMANLI HAREKETLİ ROBOT, VİNÇ & KONVEYÖR PAKETLERİ (24 KARE ANIMASYON)
     n_frames = 24
-    # Başlangıç konumları (Kare 0)
     def get_dynamic_positions(step_idx):
         phase = (step_idx / n_frames) * 2 * np.pi
-        ping_pong = 0.5 * (1 - np.cos(phase))  # 0 -> 1 -> 0 yumuşak hareket
+        ping_pong = 0.5 * (1 - np.cos(phase))
         linear_flow = (step_idx / n_frames)
 
-        # AMR araçları ön koridorda yatay hareket eder
         amr_x = [
             depo_en * 0.18 + ping_pong * (depo_en * 0.30),
             depo_en * 0.82 - ping_pong * (depo_en * 0.30)
@@ -755,12 +999,10 @@ with tab3:
         amr_y = [5.8, 7.2]
         amr_z = [0.45, 0.45]
 
-        # Konveyör üzerinde akan 4 palet/kutu paketi
         conv_x = [2.0 + ((linear_flow + k * 0.25) % 1.0) * (depo_en - 4.0) for k in range(4)]
         conv_y = [10.2] * 4
         conv_z = [0.95] * 4
 
-        # Seçilen teknolojiye göre aktif robot/vinç pozisyonu
         if tech_kod in ["ASRS-HB", "MINILOAD-KLT"]:
             crane_x = 3.5 + blok_en + koridor_bosluk / 2
             crane_y = raf_baslangic_y + 2.0 + ping_pong * (raf_bitis_y - raf_baslangic_y - 4.0)
@@ -768,9 +1010,7 @@ with tab3:
             bot_x = [crane_x, crane_x]
             bot_y = [crane_y, crane_y]
             bot_z = [0.4, raf_yukseklik]
-            load_x = [crane_x]
-            load_y = [crane_y]
-            load_z = [crane_z]
+            load_x, load_y, load_z = [crane_x], [crane_y], [crane_z]
         elif tech_kod == "CUBE-STORAGE":
             bot_x = [
                 depo_en * 0.20 + ping_pong * (depo_en * 0.35),
@@ -785,21 +1025,19 @@ with tab3:
             bot_z = [raf_yukseklik + 0.45] * 3
             load_x, load_y, load_z = [bot_x[0]], [bot_y[0]], [raf_yukseklik + 0.45]
         else:
-            # 4-Yönlü Mekik / Multi-Deep / AMR Mobil Raf
             bot_x = [
                 3.5 + blok_en * 0.5 + ping_pong * (blok_en + koridor_bosluk),
-                3.5 + blok_en * 2.5 + koridor_bosluk * 2 - ping_pong * (blok_en + koridor_bosluk)
+                min(3.5 + blok_en * 1.5 + koridor_bosluk, ana_raf_bitis_x - 1.5)
             ]
             bot_y = [
                 raf_baslangic_y + 3.0 + ping_pong * (raf_bitis_y - raf_baslangic_y - 8.0),
                 raf_bitis_y - 4.0 - ping_pong * (raf_bitis_y - raf_baslangic_y - 8.0)
             ]
-            bot_z = [2.8 + ping_pong * 4.5, 8.2 - ping_pong * 4.5]
+            bot_z = [2.8 + ping_pong * 4.5, max(raf_yukseklik * 0.6 - ping_pong * 3.5, 1.5)]
             load_x, load_y, load_z = [bot_x[0]], [bot_y[0]], [bot_z[0]]
 
         return amr_x, amr_y, amr_z, conv_x, conv_y, conv_z, bot_x, bot_y, bot_z, load_x, load_y, load_z
 
-    # Canlı döngü açıksa otomatik ilerleyen adım kullan, değilse 0'dan başlatıp Plotly Play butonuna bağla
     if "sim_step" not in st.session_state:
         st.session_state.sim_step = 0
     if auto_live:
@@ -807,7 +1045,6 @@ with tab3:
 
     amr_x0, amr_y0, amr_z0, conv_x0, conv_y0, conv_z0, bot_x0, bot_y0, bot_z0, load_x0, load_y0, load_z0 = get_dynamic_positions(st.session_state.sim_step)
 
-    # Hareketli Trace'lerin başlangıç indeksini kaydet
     idx_amr = len(fig_3d.data)
     fig_3d.add_trace(go.Scatter3d(
         x=amr_x0, y=amr_y0, z=amr_z0,
@@ -848,17 +1085,15 @@ with tab3:
         marker=dict(size=8, color="#fbbf24", symbol="square")
     ))
 
-    # 24 Karelik Plotly Animasyon Çerçeveleri (Play / Pause)
     frames = []
     for f_idx in range(n_frames):
         ax, ay, az, cx, cy, cz, bx, by, bz, lx, ly, lz = get_dynamic_positions(f_idx)
-        bot_frame = go.Scatter3d(x=bx, y=by, z=bz)
         frames.append(go.Frame(
             name=f"f{f_idx}",
             data=[
                 go.Scatter3d(x=ax, y=ay, z=az),
                 go.Scatter3d(x=cx, y=cy, z=cz),
-                bot_frame,
+                go.Scatter3d(x=bx, y=by, z=bz),
                 go.Scatter3d(x=lx, y=ly, z=lz)
             ],
             traces=[idx_amr, idx_conv, idx_bot, idx_load]
@@ -962,12 +1197,11 @@ with tab4:
 with tab5:
     st.subheader("🌱 Yeşil Depo (Green Warehousing) & Sürdürülebilirlik Karnesi")
     
-    yillik_kwh_tasarruf = int(alan_m2 * 54.4 * (tasarruf_orani / 36.8))
     onlenen_co2_ton = round(yillik_kwh_tasarruf * 0.00044, 1)
     esdeger_agac = int(onlenen_co2_ton * 45)
     
     g1, g2, g3, g4 = st.columns(4)
-    g1.metric("Yıllık Elektrik Tasarrufu", f"{yillik_kwh_tasarruf:,} kWh/Yıl", delta="Karanlık Mod + Rejeneratif")
+    g1.metric("Yıllık Elektrik Tasarrufu", f"{yillik_kwh_tasarruf:,} kWh/Yıl", delta="Fiziksel Enerji + Karanlık Mod")
     g2.metric("Önlenen Karbon Emisyonu", f"{onlenen_co2_ton} Ton CO₂e", delta="Scope 2 Emisyon Azaltımı")
     g3.metric("Eşdeğer Yetişkin Ağaç", f"{esdeger_agac:,} Ağaç", delta="Yıllık Karbon Tutumu")
     g4.metric("Klasik Depoya Göre Karbon Azaltımı", f"%{max(tasarruf_orani - 2.9, 5.0):.1f}", delta="Yeşil Lojistik Skoru")
@@ -979,13 +1213,16 @@ with tab5:
     with col_kriz:
         st.subheader("🔥 Operasyonel Verimlilik & Kriz Testi")
         
+        aktif_koridor = secilen_mimari["koridor_sayisi"]
+        tek_koridor_kaybi = round(1.0 / max(aktif_koridor, 2), 2)
+        
         kriz_parametreleri = {
             "Normal Operasyon Günü (%100 Talep)": {
                 "sure_saat": 0.0,
                 "kapasite_kaybi_orani": 0.0,
                 "talep_carpani": 1.00,
                 "aktif_mod": "Standart Tam Otomasyon (16 Saat / Çift Vardiya)",
-                "aciklama": "Tüm koridorlar, vinçler ve mekik üniteleri nominal hızda çalışmaktadır."
+                "aciklama": f"Tüm {aktif_koridor} koridor, vinçler ve mekik üniteleri nominal hızda çalışmaktadır."
             },
             "Pik Sezon / Kampanya Günü (%160 Talep Artışı)": {
                 "sure_saat": 16.0,
@@ -996,10 +1233,10 @@ with tab5:
             },
             "1 Koridor Vinç / Robot Arızası (Bakım Modu)": {
                 "sure_saat": 8.0,
-                "kapasite_kaybi_orani": 0.25,
+                "kapasite_kaybi_orani": tek_koridor_kaybi,
                 "talep_carpani": 1.00,
-                "aktif_mod": "Komşu Koridor Yönlendirme (3 Aktif Koridor)",
-                "aciklama": "1 koridor 8 saat (1 tam vardiya) boyunca bakım/arıza nedeniyle devre dışı kalır; iş yükü kalan 3 koridora aktarılır."
+                "aktif_mod": f"Komşu Koridor Yönlendirme ({aktif_koridor - 1} Aktif Koridor)",
+                "aciklama": f"1 koridor 8 saat boyunca devre dışı kalır (%{tek_koridor_kaybi*100:.0f} kapasite kaybı); iş yükü kalan {aktif_koridor - 1} koridora aktarılır."
             },
             "Şebeke Elektrik Kesintisi (UPS + Rejeneratif Mod)": {
                 "sure_saat": 4.0,
@@ -1042,21 +1279,12 @@ with tab5:
             st.warning("⚠️ Sistem kritik sınırda çalışıyor; ara tampon (buffer) konveyörler tam kapasite devrede.")
         else:
             st.error("🚨 Kapasite aşımı (%100+): Ek vardiya veya Faz-2 mekik ünitesi yatırımı gereklidir.")
-            
-        with st.expander("📊 Kriz Senaryoları Matematiksel Parametre & Süre Varsayımları"):
-            st.markdown("""
-            | Senaryo | Simüle Edilen Süre | Etkin Kapasite Kaybı | Talep Çarpanı | Sistem Tepki Mekanizması |
-            | :--- | :---: | :---: | :---: | :--- |
-            | **Normal Operasyon** | 0 Saat | %0 | 1.00x | Nominal çift vardiya (16 saat) akışı |
-            | **Pik Sezon / Kampanya** | 16 Saat | %0 | 1.60x | Dinamik rota optimizasyonu & buffer |
-            | **1 Koridor Vinç Arızası** | 8 Saat (1 Vardiya) | %25 (1/4 Koridor) | 1.00x | Diğer 3 koridora yük dengeleme |
-            | **Şebeke Elektrik Kesintisi** | 4 Saat | %25 (Hız Kısıtı) | 1.00x | UPS + Rejeneratif enerji ile kesintisiz akış |
-            """)
 
     with col_roi:
         st.subheader(f"📈 Mühendislik Ekonomisi: OPEX, NPV & ROI — {kurulum_tipi}")
         
-        iscilik_tasarrufu = int(14 * 28500)
+        tasarruf_personel = max(6, int(round(gunluk_siparis_hedefi / 145.0)))
+        iscilik_tasarrufu = int(tasarruf_personel * 28500)
         hacim_verimlilik_kazanci = int(gunluk_siparis_hedefi * 260 * 0.28)
         enerji_kazanci_eur = int(yillik_kwh_tasarruf * 0.14)
         yillik_opex = int(toplam_capex * 0.032)
@@ -1068,7 +1296,7 @@ with tab5:
         npv_5_yil = -toplam_capex + sum([yillik_net_kazanc / ((1 + iskonto_orani) ** t) for t in range(1, 6)])
         
         r1, r2, r3 = st.columns(3)
-        r1.metric("Amortisman Süresi", f"{amortisman_yili} Yıl")
+        r1.metric("Amortisman Süresi", f"{amortisman_yili} Yıl", delta=f"{tasarruf_personel} Operatör Tasarrufu")
         r2.metric("Yıllık Net Nakit Akışı", f"{yillik_net_kazanc:,.0f} €/Yıl", delta=f"-{yillik_opex:,.0f} € OPEX düşüldü", delta_color="off")
         r3.metric("5 Yıllık NPV (%12)", f"{npv_5_yil:,.0f} €", delta="Ekonomik Olarak Uygun" if npv_5_yil > 0 else "Negatif NŞD", delta_color="normal" if npv_5_yil > 0 else "inverse")
         
