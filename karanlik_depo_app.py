@@ -1220,7 +1220,16 @@ with tab4:
         faz1_orani = int((musteri_butcesi / toplam_capex) * 100)
         st.warning(f"**Faz-1 / Faz-2 Yatırım Planı:** Mevcut bütçe toplam tesisin **%{faz1_orani}**'ini hemen kurmaya yeterlidir. Faz-1'de altyapı, zemin, WMS ve ana koridorlar devreye alınıp kalan modüller 12 ay içinde Faz-2 olarak eklenebilir.")
         
-    st.dataframe(df_bom, use_container_width=True, hide_index=True)
+    st.dataframe(
+        df_bom,
+        use_container_width=True,
+        hide_index=True,
+        height=440,
+        column_config={
+            "Birim": st.column_config.NumberColumn("Birim Fiyat (€)", format="%d €"),
+            "Toplam": st.column_config.NumberColumn("Toplam Tutar (€)", format="%d €")
+        }
+    )
     
     output_excel = io.BytesIO()
     with pd.ExcelWriter(output_excel, engine="openpyxl") as writer:
@@ -1245,6 +1254,16 @@ with tab5:
     g2.metric("Önlenen Karbon Emisyonu", f"{onlenen_co2_ton} Ton CO₂e", delta="Scope 2 Emisyon Azaltımı")
     g3.metric("Eşdeğer Yetişkin Ağaç", f"{esdeger_agac:,} Ağaç", delta="Yıllık Karbon Tutumu")
     g4.metric("Klasik Depoya Göre Karbon Azaltımı", f"%{max(tasarruf_orani - 2.4, 8.0):.1f}", delta="Yeşil Lojistik Skoru")
+    
+    with st.expander("📚 Hesaplama Metodolojisi & Resmi Referans Katsayıları (Rapor / Jüri Kaynakçası)", expanded=False):
+        st.markdown("""
+        Bu modüldeki enerji, karbon emisyonu ve finansal fizibilite hesaplamaları aşağıdaki **resmi kurum katsayıları** ve **endüstri standartlarına** dayandırılmaktadır:
+        * **Türkiye Ulusal Elektrik Şebekesi Emisyon Faktörü (`0.00044 ton CO₂e / kWh` = `0.44 kg CO₂e / kWh`):** T.C. Enerji ve Tabii Kaynaklar Bakanlığı (ETKB) *Türkiye Ulusal Elektrik Şebekesi Emisyon Faktörü Bilgi Formu* ile Avrupa Çevre Ajansı (EEA) ve Uluslararası Enerji Ajansı (IEA) Scope 2 emisyon faktörleri baz alınmıştır.
+        * **Yetişkin Ağaç Yıllık Karbon Tutumu (`~22 kg CO₂e / ağaç-yıl` → `1 ton CO₂e ≈ 45 ağaç`):** Avrupa Çevre Ajansı (EEA) ve IPCC kara kullanım/ormancılık (LULUCF) ortalama yıllık karbon yutağı referans değeridir.
+        * **Karanlık Depo Aydınlatma & HVAC Tasarrufu (`0 Lux` insansız operasyon):** EN 12464-1 (İş Yerlerinin Aydınlatılması Standardı) uyarınca konvansiyonel depolarda zorunlu olan 150–200 Lux aydınlatma ve insan konforu iklimlendirme yükünün insansız (0 Lux) operasyonda ortadan kaldırılmasına dayanır.
+        * **Rejeneratif Frenleme & Potansiyel Enerji Geri Kazanımı ($E_p = m \cdot g \cdot h$):** FEM 9.851 ve VDI 3561 AS/RS çevrim standartları doğrultusunda dikey yük indirme hareketindeki potansiyel enerjinin %30 verimle DC baraya geri kazandırılması prensibiyle modellenmiştir.
+        * **Finansal ve Ekonomik Parametreler (`%12 İskonto Oranı`, `0.16 €/kWh`, `%2.8 Yıllık OPEX`):** EPDK/Eurostat orta ölçekli sanayi elektrik birim tarifeleri, MHI (Material Handling Industry) otomasyon bakım-onarım oranları ve endüstriyel yatırım projeleri için standart %12 sermaye maliyeti (WACC) kabulü kullanılmıştır.
+        """)
     
     st.divider()
     
