@@ -449,13 +449,14 @@ def build_bom_for_architecture(m):
     else:
         hucre_kapasitesi = koridor_sayisi * 2 * boyuna_goz * raf_kat_sayisi
 
-    bir_ekipman_gunluk_kap = max(int((vardiya_suresi_sn / m["cevrim_sn"]) * 0.85), 1)
+    # Gerçekçi çevrim faktörü: rota çakışması, şarj ve tamponlama payı (~%68 etkin kullanım)
+    bir_ekipman_gunluk_kap = max(int((vardiya_suresi_sn / m["cevrim_sn"]) * 0.68), 1)
     talep_bazli_ekipman = int(np.ceil(gunluk_siparis_hedefi / bir_ekipman_gunluk_kap))
     
     if m["kod"] in ["ASRS-HB", "MINILOAD-KLT"]:
-        ekipman_adet = max(koridor_sayisi, talep_bazli_ekipman)
+        ekipman_adet = max(min(koridor_sayisi, max(2, talep_bazli_ekipman)), talep_bazli_ekipman)
     else:
-        ekipman_adet = max(4, talep_bazli_ekipman + 1)
+        ekipman_adet = max(2, talep_bazli_ekipman)
 
     gunluk_kapasite = ekipman_adet * bir_ekipman_gunluk_kap
 
@@ -645,11 +646,12 @@ toplam_capex = secilen_mimari["capex"]
 butce_farki = musteri_butcesi - toplam_capex
 
 # Karanlık depo insansız çekirdek + minimum destek personeli (FTE — 16 saat / 2 vardiya)
-ekipman_bakim_fte = max(1, int(np.ceil(secilen_mimari["ekipman_adet"] / 4.0)))
+# Bakım: 2 vardiyada koridor/ekipman önleyici & arıza müdahale; Gözetim: WMS/WCS izleme; Sevkiyat: rampa & istisna koordinasyonu
+ekipman_bakim_fte = max(2, int(np.ceil(secilen_mimari["ekipman_adet"] / 3.0)))
 operasyon_gozetim_fte = 2 if karanlik_mod else 3
-sevkiyat_istisna_fte = max(1, int(np.ceil(gunluk_siparis_hedefi / 1400.0)))
+sevkiyat_istisna_fte = max(1, int(np.ceil(gunluk_siparis_hedefi / 1200.0)))
 karanlik_depo_fte = ekipman_bakim_fte + operasyon_gozetim_fte + sevkiyat_istisna_fte
-klasik_depo_fte = max(karanlik_depo_fte + 8, int(round(gunluk_siparis_hedefi / 75.0)) + karanlik_depo_fte)
+klasik_depo_fte = max(karanlik_depo_fte + 8, int(round(gunluk_siparis_hedefi / 85.0)) + karanlik_depo_fte)
 tasarruf_personel = max(1, klasik_depo_fte - karanlik_depo_fte)
 
 # Gerçekçi konvansiyonel depo baz tüketimi (Aydınlatma + Konvansiyonel Forklift/İklimlendirme)
@@ -868,6 +870,15 @@ with tab2:
             f"Karanlık depo (insansız) çalışma prensibiyle aydınlatma giderlerini sıfırlıyor, "
             f"robotların frenleme enerjisini geri kazanarak toplam elektrik tüketiminizde **%{tasarruf_orani:.1f}** net tasarruf sağlıyoruz."
         )
+
+    st.caption(
+        f"🏗️ **Tesis & Saha Uyum Notu ({kurulum_tipi}):** "
+        + (
+            "Mevcut bina kolon/kapı/tavan kısıtları ve zemin düzgünlüğü göz önünde bulundurularak zemin revizyonu ve raf söküm kalemleri BOM'a dahil edildi; tavan/yük/kapasite sınırını aşan mimariler MILP'te elendi."
+            if is_brownfield else
+            "Sıfırdan kurulum kapsamında FF/FL lazer şaplı zemin, yangın altyapısı ve tavan yüksekliğine tam uyumlu dikey konstrüksiyon esas alındı."
+        )
+    )
 
     # Kurumsal Stratejik Alternatif Notu: Bütçe Kısıtı ve Kademeli Fazlandırma (Phased CAPEX)
     st.markdown("#### 🏛️ Stratejik Yatırım ve Kademeli Fazlandırma (Phased CAPEX) Değerlendirmesi")
@@ -1126,9 +1137,9 @@ with tab3:
     else:
         fig_3d.add_trace(go.Scatter3d(
             x=bot_x0, y=bot_y0, z=bot_z0,
-            mode="markers", name=f"{secilen_teknoloji} Robotları",
+            mode="markers", name=f"{secilen_kisa_ad} Üniteleri",
             legendgroup="robots",
-            marker=dict(size=9, color="#f43f5e", symbol="diamond", line=dict(color="#ffffff", width=1.5))
+            marker=dict(size=9, color="#f43f5e", symbol="diamond", line=dict(color="#ffffff", width=1.8))
         ))
 
     idx_load = len(fig_3d.data)
@@ -1219,6 +1230,7 @@ with tab4:
         st.info("**Brownfield Dönüşüm Modu Aktif:** Mevcut betonarme zemin korunduğu için zemin maliyeti revizyon katsayısıyla düşürülmüş ve 12. kalem olarak mevcut raf söküm maliyeti eklenmiştir.")
     else:
         st.info("**Greenfield Sıfırdan Kurulum Modu Aktif:** Lazer şaplı (FF/FL) zemin kaplaması, ana yangın tesisatı ve tüm çelik konstrüksiyon sıfırdan tesis kurulumuna göre hesaplanmıştır.")
+    st.caption(f"📏 **7. Modül (M7 — >300 cm Uzun Yük) Etkisi:** {uzun_sku_sayisi} adet uzun SKU için {max(uzun_sku_sayisi, 1) if uzun_sku_sayisi > 0 else 0} konsol raf modülü ({(max(uzun_sku_sayisi, 1) if uzun_sku_sayisi > 0 else 0) * 3200:,.0f} €) ana otomasyon hattından ayrı olarak toplam CAPEX'e dahildir.")
     
     b1, b2, b3 = st.columns(3)
     b1.metric("Toplam Kurulum Maliyeti (CAPEX)", f"{toplam_capex:,.0f} €")
