@@ -794,33 +794,25 @@ with tab2:
     ozet_col1, ozet_col2 = st.columns(2)
     with ozet_col1:
         st.info(
-            f"**1. Bina Yüksekliğinden Maksimum Alan Kazancı**
-
-"
+            f"**1. Bina Yüksekliğinden Maksimum Alan Kazancı**\n\n"
             f"Depo tavan yüksekliğiniz (**{tavan_yukseklik} m**) ve taban alanınız (**{alan_m2:,} m²**) için seçilen **{secilen_teknoloji}**, "
             f"**{secilen_mimari['koridor_sayisi']} koridor ve {secilen_mimari['raf_kat_sayisi']} kat** dikey yerleşimle "
             f"toplam **{hucre_kapasitesi:,} depolama gözü** oluşturur."
         )
         st.info(
-            f"**2. Standart Dışı Uzun Ürünlere Özel Çözüm**
-
-"
+            f"**2. Standart Dışı Uzun Ürünlere Özel Çözüm**\n\n"
             f"Portföyünüzdeki 3 metreden uzun (**{uzun_sku_sayisi} çeşit**) özel ürünlerin ana otomasyon "
             f"hattını kilitlememesi için, bu ürünleri ayrı bir **Konsol Raf (Cantilever)** bölgesinde güvenle depolayıp yönetiyoruz."
         )
 
     with ozet_col2:
         st.success(
-            f"**3. Yüksek Hız ve Ağır Yük Dengesi**
-
-"
+            f"**3. Yüksek Hız ve Ağır Yük Dengesi**\n\n"
             f"Günlük yüksek sevkiyat hızınıza (**{gunluk_siparis_hedefi:,} ünite/gün**) ve ağır yük yapınıza (**{max_agirlik:.1f} kg'a kadar**) "
             f"uygun olarak boyutlandırılan **{secilen_mimari['ekipman_adet']} adet ana ünite**, günlük **{sistem_gunluk_kapasitesi:,} ünite** kapasiteyle darboğazı önler."
         )
         st.success(
-            f"**4. Faturada Doğrudan Elektrik Tasarrufu**
-
-"
+            f"**4. Faturada Doğrudan Elektrik Tasarrufu**\n\n"
             f"Karanlık depo (insansız) çalışma prensibiyle aydınlatma giderlerini sıfırlıyor, "
             f"robotların frenleme enerjisini geri kazanarak toplam elektrik tüketiminizde **%{tasarruf_orani:.1f}** net tasarruf sağlıyoruz."
         )
