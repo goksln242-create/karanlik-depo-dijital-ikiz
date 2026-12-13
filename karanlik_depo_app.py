@@ -1342,8 +1342,15 @@ with tab5:
     with col_roi:
         st.subheader(f"📈 Mühendislik Ekonomisi: OPEX, NPV & ROI — {kurulum_tipi}")
         
-        # Çift vardiya (16 saat) operasyonunda tasarruf edilen operatör & forklift maliyetleri
-        tasarruf_personel = max(10, int(round(gunluk_siparis_hedefi / 95.0)))
+        # Karanlık depo insansız çekirdek + minimum destek personeli (FTE — 16 saat / 2 vardiya)
+        # Kontrol/WMS, teknik bakım ve sevkiyat/istisna koordinasyonu için gereken minimum insan gücü
+        ekipman_bakim_fte = max(1, int(np.ceil(secilen_mimari["ekipman_adet"] / 4.0)))
+        operasyon_gozetim_fte = 2 if karanlik_mod else 3
+        sevkiyat_istisna_fte = max(1, int(np.ceil(gunluk_siparis_hedefi / 1400.0)))
+        karanlik_depo_fte = ekipman_bakim_fte + operasyon_gozetim_fte + sevkiyat_istisna_fte
+        
+        klasik_depo_fte = max(karanlik_depo_fte + 8, int(round(gunluk_siparis_hedefi / 75.0)) + karanlik_depo_fte)
+        tasarruf_personel = max(1, klasik_depo_fte - karanlik_depo_fte)
         iscilik_tasarrufu = int(tasarruf_personel * 31000)
         hacim_verimlilik_kazanci = int(gunluk_siparis_hedefi * 280 * 0.34)
         enerji_kazanci_eur = int(yillik_kwh_tasarruf * 0.16)
@@ -1356,7 +1363,7 @@ with tab5:
         npv_5_yil = -toplam_capex + sum([yillik_net_kazanc / ((1 + iskonto_orani) ** t) for t in range(1, 6)])
         
         r1, r2, r3 = st.columns(3)
-        r1.metric("Amortisman Süresi", f"{amortisman_yili} Yıl", delta=f"{tasarruf_personel} Operatör Tasarrufu")
+        r1.metric("Amortisman Süresi", f"{amortisman_yili} Yıl", delta=f"Karanlık Depo: {karanlik_depo_fte} FTE (-{tasarruf_personel} kişi)")
         r2.metric("Yıllık Net Nakit Akışı", f"{yillik_net_kazanc:,.0f} €/Yıl", delta=f"-{yillik_opex:,.0f} € OPEX düşüldü", delta_color="off")
         r3.metric("5 Yıllık NPV (%12)", f"{npv_5_yil:,.0f} €", delta="Ekonomik Olarak Uygun" if npv_5_yil > 0 else "Negatif NŞD", delta_color="normal" if npv_5_yil > 0 else "inverse")
         
@@ -1390,3 +1397,9 @@ with tab5:
             margin=dict(l=10, r=10, t=20, b=10)
         )
         st.plotly_chart(fig_roi, use_container_width=True)
+
+        st.caption(
+            f"👥 **Minimum İnsan Gücü (FTE) Analizi:** İnsansız çekirdeğe karşın sistem gözetimi/WMS ({operasyon_gozetim_fte} FTE), "
+            f"ekipman bakım ({ekipman_bakim_fte} FTE) ve sevkiyat/istisna yönetimi ({sevkiyat_istisna_fte} FTE) için toplam "
+            f"**{karanlik_depo_fte} FTE** personel gerekir (Klasik operasyon tahmini: **{klasik_depo_fte} FTE** → **{tasarruf_personel} FTE** net azaltım)."
+        )
