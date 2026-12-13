@@ -5,6 +5,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 from scipy.optimize import milp, LinearConstraint, Bounds
 import io
+import time
 
 # -----------------------------------------------------------------------------
 # 1. SAYFA YAPILANDIRMASI & ÖZEL TASARIM (CSS)
@@ -355,7 +356,6 @@ def solve_warehouse_milp(enforce_budget=True):
     res = milp(c=obj_c, integrality=integrality, bounds=bounds, constraints=constraints)
     return res
 
-# MILP çözücü her durumda çalışır (Otomatik modda seçim yapar, Manuel modda Duyarlılık Analizi referansı üretir)
 milp_res = solve_warehouse_milp(enforce_budget=True)
 milp_mod_aciklama = "Optimal Çözüm (Tüm Fiziksel + Bütçe Kısıtları Sağlandı)"
 
@@ -471,7 +471,7 @@ st.divider()
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "📊 1. Veri & Ürün Matrisi",
     "⚙️ 2. MILP Optimizasyon & 7 Mimari",
-    "🧊 3. 3B CAD Dijital İkiz & ABC-Slotting",
+    "🧊 3. 3B CAD Dijital İkiz & Canlı Simülasyon",
     "💰 4. Anahtar Teslim Maliyet & Şarj BOM",
     "🌱 5. Yeşil Depo (ESG), Kriz & NPV/ROI"
 ])
@@ -593,17 +593,18 @@ with tab2:
             f"robotların frenleme enerjisini geri kazanarak toplam elektrik tüketiminizde **%{tasarruf_orani:.1f}** net tasarruf sağlıyoruz."
         )
 
-# --- TAB 3: GELİŞMİŞ 3B CAD DİJİTAL İKİZ & ABC-SLOTTING ---
+# --- TAB 3: PROFESYONEL 3B CAD DİJİTAL İKİZ & GERÇEK ZAMANLI ANİMASYON ---
 with tab3:
-    st.subheader(f"🧊 3B Endüstriyel Tesis Dijital İkizi & ABC-Slotting — {secilen_teknoloji}")
-    st.caption("Katı 3B raf blokları (Mesh3d), koridor hatları, seçilen teknolojiye özel otomasyon kuleleri/mekikleri, >300 cm Konsol Raf bölgesi ve sevkiyat kapıları.")
+    st.subheader(f"🧊 3B Endüstriyel Tesis Dijital İkizi & Canlı Akış — {secilen_teknoloji}")
+    st.caption("Çelik konstrüksiyon raf kolonları, ABC-Slotting zonları, >300 cm Konsol Raf kolları, sevkiyat rampaları (Dock) ve gerçek zamanlı hareketli robot/konveyör animasyonu.")
     
-    ctrl1, ctrl2, ctrl3, _ = st.columns([1.2, 1.2, 1.2, 2.5])
-    run_sim = ctrl1.button("▶️ Canlı Operasyonu Başlat", type="primary")
-    show_shells = ctrl2.checkbox("3B Raf Bloklarını Göster", value=True)
-    kamera_acisi = ctrl3.selectbox("Kamera Açısı", ["İzometrik Genel Bakış", "Üstten Yerleşim (Plan)", "Koridor İçi Perspektif"])
+    ctrl1, ctrl2, ctrl3, ctrl4 = st.columns([1.25, 1.15, 1.25, 1.25])
+    show_shells = ctrl1.checkbox("3B Raf Bloklarını Göster", value=True)
+    show_steel = ctrl2.checkbox("Çelik Raf Kolonlarını Göster", value=True)
+    kamera_acisi = ctrl3.selectbox("Kamera Perspektifi", ["Mimari İzometrik", "Üstten Tesis Planı (2D/3D)", "Sevkiyat & Koridor İçi"])
+    auto_live = ctrl4.toggle("🔄 Canlı Akış Döngüsü", value=False)
 
-    def add_3d_box(fig, x0, x1, y0, y1, z0, z1, color, opacity=0.18, name=None, showlegend=False):
+    def add_3d_box(fig, x0, x1, y0, y1, z0, z1, color, opacity=0.16, name=None, showlegend=False, legendgroup=None):
         x = [x0, x1, x1, x0, x0, x1, x1, x0]
         y = [y0, y0, y1, y1, y0, y0, y1, y1]
         z = [z0, z0, z0, z0, z1, z1, z1, z1]
@@ -613,187 +614,314 @@ with tab3:
         fig.add_trace(go.Mesh3d(
             x=x, y=y, z=z, i=i, j=j, k=k,
             color=color, opacity=opacity, name=name,
+            legendgroup=legendgroup,
+            lighting=dict(ambient=0.72, diffuse=0.65, specular=0.25, roughness=0.5),
             showlegend=showlegend, hoverinfo="name"
         ))
 
     fig_3d = go.Figure()
 
-    # 1. Endüstriyel Epoksi Zemin Plakası & Dış Sınır Çerçevesi
-    add_3d_box(fig_3d, 0, depo_en, 0, depo_boy, -0.3, 0.0, "#1e293b", opacity=0.75, name="Epoksi Zemin Plakası", showlegend=False)
+    # 1. Endüstriyel Epoksi Zemin Plakası & Dış Tesis Duvar Çerçevesi
+    add_3d_box(fig_3d, 0, depo_en, 0, depo_boy, -0.35, 0.0, "#111827", opacity=0.92, name="Epoksi Zemin", showlegend=False)
     fig_3d.add_trace(go.Scatter3d(
         x=[0, depo_en, depo_en, 0, 0],
         y=[0, 0, depo_boy, depo_boy, 0],
-        z=[0.05, 0.05, 0.05, 0.05, 0.05],
-        mode="lines", name="Tesis Dış Sınırı",
-        line=dict(color="#475569", width=4), showlegend=False
+        z=[0.04, 0.04, 0.04, 0.04, 0.04],
+        mode="lines", name="Tesis Sınırı",
+        line=dict(color="#64748b", width=5), showlegend=False
     ))
 
-    # 2. Ana Depolama Bölgesi ve Sağ Kenarda 7. Modül (Konsol Raf >300 cm) Ayrımı
-    konsol_genislik = max(6.0, depo_en * 0.14)
-    ana_raf_bitis_x = depo_en - konsol_genislik - 2.0
-    raf_baslangic_y = 13.0
+    # 2. Ana Depolama Bölgesi ve Sağ Kenarda 7. Modül (Konsol Raf >300 cm)
+    konsol_genislik = max(6.5, depo_en * 0.14)
+    ana_raf_bitis_x = depo_en - konsol_genislik - 2.5
+    raf_baslangic_y = 14.0
     raf_bitis_y = depo_boy - 4.0
     raf_yukseklik = max(6.0, tavan_yukseklik - 1.5)
 
-    # Koridor ve Raf Bloklarını Oluştur
     n_blok = 4 if tech_kod != "CUBE-STORAGE" else 2
-    toplam_blok_alani = ana_raf_bitis_x - 3.0
-    koridor_bosluk = 1.6 if tech_kod in ["ASRS-HB", "4W-SHUTTLE", "MINILOAD-KLT"] else 1.0
+    toplam_blok_alani = ana_raf_bitis_x - 3.5
+    koridor_bosluk = 2.0 if tech_kod in ["ASRS-HB", "4W-SHUTTLE", "MINILOAD-KLT"] else 1.3
     blok_en = (toplam_blok_alani - (n_blok - 1) * koridor_bosluk) / n_blok
 
     np.random.seed(14)
     a_x, a_y, a_z = [], [], []
     b_x, b_y, b_z = [], [], []
     c_x, c_y, c_z = [], [], []
+    col_x, col_y, col_z = [], [], []
 
     y_sinir_ab = raf_baslangic_y + (raf_bitis_y - raf_baslangic_y) * 0.36
     y_sinir_bc = raf_baslangic_y + (raf_bitis_y - raf_baslangic_y) * 0.70
 
     for b_idx in range(n_blok):
-        bx0 = 3.0 + b_idx * (blok_en + koridor_bosluk)
+        bx0 = 3.5 + b_idx * (blok_en + koridor_bosluk)
         bx1 = bx0 + blok_en
         
         if show_shells:
-            # A Bölgesi Raf Gövdesi (Ön - Hızlı)
-            add_3d_box(fig_3d, bx0, bx1, raf_baslangic_y, y_sinir_ab, 0.5, raf_yukseklik, "#f97316", opacity=0.14,
-                       name="A-Zonu Raf Blokları (Hızlı Erişim)", showlegend=(b_idx == 0))
-            # B Bölgesi Raf Gövdesi (Orta)
-            add_3d_box(fig_3d, bx0, bx1, y_sinir_ab + 0.4, y_sinir_bc, 0.5, raf_yukseklik, "#38bdf8", opacity=0.12,
-                       name="B-Zonu Raf Blokları (Orta Hız)", showlegend=(b_idx == 0))
-            # C Bölgesi Raf Gövdesi (Arka - Yavaş)
-            add_3d_box(fig_3d, bx0, bx1, y_sinir_bc + 0.4, raf_bitis_y, 0.5, raf_yukseklik, "#64748b", opacity=0.14,
-                       name="C-Zonu Raf Blokları (Yavaş / Derin Stok)", showlegend=(b_idx == 0))
+            add_3d_box(fig_3d, bx0, bx1, raf_baslangic_y, y_sinir_ab, 0.4, raf_yukseklik, "#f97316", opacity=0.14,
+                       name="A-Zonu Raf Blokları (Hızlı)", showlegend=(b_idx == 0), legendgroup="zones")
+            add_3d_box(fig_3d, bx0, bx1, y_sinir_ab + 0.4, y_sinir_bc, 0.4, raf_yukseklik, "#38bdf8", opacity=0.12,
+                       name="B-Zonu Raf Blokları (Orta)", showlegend=(b_idx == 0), legendgroup="zones")
+            add_3d_box(fig_3d, bx0, bx1, y_sinir_bc + 0.4, raf_bitis_y, 0.4, raf_yukseklik, "#64748b", opacity=0.14,
+                       name="C-Zonu Raf Blokları (Yavaş)", showlegend=(b_idx == 0), legendgroup="zones")
 
-        # Blokların içine ABC-Slotting palet/kutu hücrelerini yerleştir
-        n_cell_per_block = 34
-        for _ in range(n_cell_per_block):
-            cx = np.random.uniform(bx0 + 0.4, bx1 - 0.4)
-            cy = np.random.uniform(raf_baslangic_y + 0.6, y_sinir_ab - 0.5)
-            cz = np.random.uniform(1.0, raf_yukseklik * 0.55)
-            a_x.append(cx); a_y.append(cy); a_z.append(cz)
+        # Çelik konstrüksiyon dikey kolon çizgileri (CAD detayı)
+        if show_steel:
+            for cy_post in np.linspace(raf_baslangic_y, raf_bitis_y, 6):
+                for cx_post in [bx0, bx1]:
+                    col_x.extend([cx_post, cx_post, None])
+                    col_y.extend([cy_post, cy_post, None])
+                    col_z.extend([0.0, raf_yukseklik, None])
 
-            cx2 = np.random.uniform(bx0 + 0.4, bx1 - 0.4)
-            cy2 = np.random.uniform(y_sinir_ab + 0.6, y_sinir_bc - 0.5)
-            cz2 = np.random.uniform(1.5, raf_yukseklik * 0.85)
-            b_x.append(cx2); b_y.append(cy2); b_z.append(cz2)
+        # ABC-Slotting palet/kutu hücreleri
+        for _ in range(30):
+            a_x.append(np.random.uniform(bx0 + 0.45, bx1 - 0.45))
+            a_y.append(np.random.uniform(raf_baslangic_y + 0.7, y_sinir_ab - 0.5))
+            a_z.append(np.random.uniform(1.0, raf_yukseklik * 0.55))
 
-            cx3 = np.random.uniform(bx0 + 0.4, bx1 - 0.4)
-            cy3 = np.random.uniform(y_sinir_bc + 0.6, raf_bitis_y - 0.6)
-            cz3 = np.random.uniform(raf_yukseklik * 0.35, raf_yukseklik - 0.5)
-            c_x.append(cx3); c_y.append(cy3); c_z.append(cz3)
+            b_x.append(np.random.uniform(bx0 + 0.45, bx1 - 0.45))
+            b_y.append(np.random.uniform(y_sinir_ab + 0.7, y_sinir_bc - 0.5))
+            b_z.append(np.random.uniform(1.5, raf_yukseklik * 0.85))
 
-    # 3. 7. Modül: Sağ Kenarda >300 cm Konsol Raf (Cantilever) Bölgesi
+            c_x.append(np.random.uniform(bx0 + 0.45, bx1 - 0.45))
+            c_y.append(np.random.uniform(y_sinir_bc + 0.7, raf_bitis_y - 0.6))
+            c_z.append(np.random.uniform(raf_yukseklik * 0.35, raf_yukseklik - 0.5))
+
+    if show_steel and col_x:
+        fig_3d.add_trace(go.Scatter3d(
+            x=col_x, y=col_y, z=col_z,
+            mode="lines", name="Çelik Konstrüksiyon Kolonlar",
+            line=dict(color="#475569", width=2),
+            legendgroup="zones", showlegend=True
+        ))
+
+    # 3. 7. Modül: Konsol Raf (Cantilever) & Kolları
     kx0 = depo_en - konsol_genislik - 0.8
     kx1 = depo_en - 0.8
+    konsol_h = min(raf_yukseklik * 0.75, 11.0)
     if show_shells:
-        add_3d_box(fig_3d, kx0, kx1, raf_baslangic_y, raf_bitis_y, 0.4, min(raf_yukseklik * 0.75, 11.0), "#eab308", opacity=0.22,
-                   name="7. Modül: Konsol Raf (>300 cm Uzun Yük)", showlegend=True)
-    # Uzun boru/profil temsili çizgileri
-    for kz in [2.0, 4.5, 7.0]:
-        if kz < raf_yukseklik * 0.75:
+        add_3d_box(fig_3d, kx0, kx1, raf_baslangic_y, raf_bitis_y, 0.4, konsol_h, "#eab308", opacity=0.18,
+                   name="7. Modül: Konsol Raf (>300 cm)", showlegend=True, legendgroup="zones")
+    for kz in [2.2, 4.8, 7.4]:
+        if kz < konsol_h:
             fig_3d.add_trace(go.Scatter3d(
                 x=[(kx0+kx1)/2, (kx0+kx1)/2],
                 y=[raf_baslangic_y + 2, raf_bitis_y - 2],
                 z=[kz, kz],
                 mode="lines", line=dict(color="#facc15", width=6),
-                name=">300 cm Uzun Profil Stokları", showlegend=(kz == 2.0)
+                name=">300 cm Uzun Profil Stokları", legendgroup="zones", showlegend=(kz == 2.2)
             ))
 
-    # 4. ABC-Slotting Hücre Noktaları (Küp görünümü)
+    # 4. ABC-Slotting Hücreleri
     for cls_name, x_arr, y_arr, z_arr, color_hex in [
-        ("A Sınıfı Palet/KLT (Ön-Alt Slotting)", a_x, a_y, a_z, "#f97316"),
-        ("B Sınıfı Palet/KLT (Orta Bölge)", b_x, b_y, b_z, "#38bdf8"),
-        ("C Sınıfı Palet/KLT (Arka-Üst Bölge)", c_x, c_y, c_z, "#94a3b8")
+        ("A Sınıfı Palet/KLT (Hızlı)", a_x, a_y, a_z, "#f97316"),
+        ("B Sınıfı Palet/KLT (Orta)", b_x, b_y, b_z, "#38bdf8"),
+        ("C Sınıfı Palet/KLT (Yavaş)", c_x, c_y, c_z, "#94a3b8")
     ]:
         fig_3d.add_trace(go.Scatter3d(
             x=x_arr, y=y_arr, z=z_arr,
             mode="markers",
             name=cls_name,
-            marker=dict(size=4.2, color=color_hex, symbol="square", opacity=0.92)
+            legendgroup="skus",
+            marker=dict(size=4.0, color=color_hex, symbol="square", opacity=0.9)
         ))
 
-    # 5. Ana Konveyör Hattı, Sevkiyat Kapıları (Dock) ve Lityum-İyon Şarj İstasyonları
+    # 5. Ana Konveyör Hattı, Sevkiyat Rampaları (Dock) ve Şarj Odası
     fig_3d.add_trace(go.Scatter3d(
-        x=[2.0, depo_en - 2.0], y=[9.5, 9.5], z=[0.6, 0.6],
-        mode="lines", name="Ana Çıkış & Sıralama Konveyör Hattı",
+        x=[2.0, depo_en - 2.0], y=[10.2, 10.2], z=[0.6, 0.6],
+        mode="lines", name="Ana Çıkış Konveyör Hattı",
+        legendgroup="infra",
         line=dict(color="#22c55e", width=8)
     ))
-    # Sevkiyat Yükleme Kapıları (Ön Cephe Y=1.5)
     for d_idx, dx in enumerate([depo_en * 0.25, depo_en * 0.50, depo_en * 0.75]):
-        add_3d_box(fig_3d, dx - 1.8, dx + 1.8, 0.2, 2.2, 0.1, 3.8, "#10b981", opacity=0.55,
-                   name="Sevkiyat & Mal Kabul Kapıları (Dock)", showlegend=(d_idx == 0))
+        add_3d_box(fig_3d, dx - 2.0, dx + 2.0, 0.1, 2.3, 0.05, 4.0, "#10b981", opacity=0.55,
+                   name="Sevkiyat Rampaları (Dock)", showlegend=(d_idx == 0), legendgroup="infra")
 
-    # Lityum-İyon Fırsat Şarj İstasyonları (Sol Ön Köşe)
-    add_3d_box(fig_3d, 1.0, 4.5, 2.5, 7.5, 0.1, 2.6, "#ec4899", opacity=0.50,
-               name="Lityum-İyon Fırsat Şarj İstasyonu", showlegend=True)
+    add_3d_box(fig_3d, 1.0, 4.5, 2.5, 8.0, 0.05, 2.8, "#ec4899", opacity=0.45,
+               name="Lityum-İyon Şarj İstasyonu", showlegend=True, legendgroup="infra")
 
-    # 6. Seçilen Teknolojiye Özel Hareketli Otomasyon Ekipmanları (Vinç Kulesi / Mekik / AMR)
-    shift = 12.0 if run_sim else 0.0
-    if tech_kod in ["ASRS-HB", "MINILOAD-KLT"]:
-        # Koridor içinde dikey istif vinci kulesi
-        crane_x = 3.0 + blok_en + koridor_bosluk / 2
-        crane_y = raf_baslangic_y + 12.0 + shift
-        fig_3d.add_trace(go.Scatter3d(
-            x=[crane_x, crane_x], y=[crane_y, crane_y], z=[0.4, raf_yukseklik],
-            mode="lines+markers+text", text=["", f"{tech_kod} İstif Vinci"],
-            name=f"{secilen_teknoloji} Kulesi",
-            line=dict(color="#f43f5e", width=9),
-            marker=dict(size=6, color="#f43f5e")
-        ))
-    elif tech_kod == "CUBE-STORAGE":
-        # Izgara üstünde çalışan küp robotları
-        fig_3d.add_trace(go.Scatter3d(
-            x=[depo_en * 0.25, depo_en * 0.45, depo_en * 0.60],
-            y=[raf_baslangic_y + 8 + shift, raf_baslangic_y + 22 - shift, raf_baslangic_y + 15 + shift],
-            z=[raf_yukseklik + 0.4, raf_yukseklik + 0.4, raf_yukseklik + 0.4],
-            mode="markers+text", text=["CubeBot-1", "CubeBot-2", "CubeBot-3"],
-            name="Üst Izgara Küp Robotları",
-            marker=dict(size=8, color="#f43f5e", symbol="diamond")
-        ))
-    else:
-        # 4-Yönlü Mekik / Multi-Deep Mekik Üniteleri
-        fig_3d.add_trace(go.Scatter3d(
-            x=[3.0 + blok_en * 0.5, 3.0 + blok_en * 2.5 + koridor_bosluk * 2],
-            y=[raf_baslangic_y + 10 + shift, raf_baslangic_y + 28 - shift],
-            z=[3.5, 7.5],
-            mode="markers+text", text=[f"{tech_kod} #1", f"{tech_kod} #2"],
-            name=f"{secilen_teknoloji} Robotları",
-            marker=dict(size=8, color="#f43f5e", symbol="diamond")
-        ))
+    # 6. GERÇEK ZAMANLI HAREKETLİ ROBOT, VİNÇ & KONVEYÖR PAKETLERİ (24 KARE ANIMASYON)
+    n_frames = 24
+    # Başlangıç konumları (Kare 0)
+    def get_dynamic_positions(step_idx):
+        phase = (step_idx / n_frames) * 2 * np.pi
+        ping_pong = 0.5 * (1 - np.cos(phase))  # 0 -> 1 -> 0 yumuşak hareket
+        linear_flow = (step_idx / n_frames)
 
-    # Ön sevkiyat koridorunda çalışan Otonom AMR Filosu
+        # AMR araçları ön koridorda yatay hareket eder
+        amr_x = [
+            depo_en * 0.18 + ping_pong * (depo_en * 0.30),
+            depo_en * 0.82 - ping_pong * (depo_en * 0.30)
+        ]
+        amr_y = [5.8, 7.2]
+        amr_z = [0.45, 0.45]
+
+        # Konveyör üzerinde akan 4 palet/kutu paketi
+        conv_x = [2.0 + ((linear_flow + k * 0.25) % 1.0) * (depo_en - 4.0) for k in range(4)]
+        conv_y = [10.2] * 4
+        conv_z = [0.95] * 4
+
+        # Seçilen teknolojiye göre aktif robot/vinç pozisyonu
+        if tech_kod in ["ASRS-HB", "MINILOAD-KLT"]:
+            crane_x = 3.5 + blok_en + koridor_bosluk / 2
+            crane_y = raf_baslangic_y + 2.0 + ping_pong * (raf_bitis_y - raf_baslangic_y - 4.0)
+            crane_z = 1.0 + (0.5 * (1 + np.sin(phase))) * (raf_yukseklik - 2.0)
+            bot_x = [crane_x, crane_x]
+            bot_y = [crane_y, crane_y]
+            bot_z = [0.4, raf_yukseklik]
+            load_x = [crane_x]
+            load_y = [crane_y]
+            load_z = [crane_z]
+        elif tech_kod == "CUBE-STORAGE":
+            bot_x = [
+                depo_en * 0.20 + ping_pong * (depo_en * 0.35),
+                depo_en * 0.65 - ping_pong * (depo_en * 0.35),
+                depo_en * 0.42
+            ]
+            bot_y = [
+                raf_baslangic_y + 4.0 + ping_pong * 25.0,
+                raf_bitis_y - 6.0 - ping_pong * 25.0,
+                raf_baslangic_y + 6.0 + (0.5 * (1 + np.sin(phase))) * (raf_bitis_y - raf_baslangic_y - 12.0)
+            ]
+            bot_z = [raf_yukseklik + 0.45] * 3
+            load_x, load_y, load_z = [bot_x[0]], [bot_y[0]], [raf_yukseklik + 0.45]
+        else:
+            # 4-Yönlü Mekik / Multi-Deep / AMR Mobil Raf
+            bot_x = [
+                3.5 + blok_en * 0.5 + ping_pong * (blok_en + koridor_bosluk),
+                3.5 + blok_en * 2.5 + koridor_bosluk * 2 - ping_pong * (blok_en + koridor_bosluk)
+            ]
+            bot_y = [
+                raf_baslangic_y + 3.0 + ping_pong * (raf_bitis_y - raf_baslangic_y - 8.0),
+                raf_bitis_y - 4.0 - ping_pong * (raf_bitis_y - raf_baslangic_y - 8.0)
+            ]
+            bot_z = [2.8 + ping_pong * 4.5, 8.2 - ping_pong * 4.5]
+            load_x, load_y, load_z = [bot_x[0]], [bot_y[0]], [bot_z[0]]
+
+        return amr_x, amr_y, amr_z, conv_x, conv_y, conv_z, bot_x, bot_y, bot_z, load_x, load_y, load_z
+
+    # Canlı döngü açıksa otomatik ilerleyen adım kullan, değilse 0'dan başlatıp Plotly Play butonuna bağla
+    if "sim_step" not in st.session_state:
+        st.session_state.sim_step = 0
+    if auto_live:
+        st.session_state.sim_step = (st.session_state.sim_step + 1) % n_frames
+
+    amr_x0, amr_y0, amr_z0, conv_x0, conv_y0, conv_z0, bot_x0, bot_y0, bot_z0, load_x0, load_y0, load_z0 = get_dynamic_positions(st.session_state.sim_step)
+
+    # Hareketli Trace'lerin başlangıç indeksini kaydet
+    idx_amr = len(fig_3d.data)
     fig_3d.add_trace(go.Scatter3d(
-        x=[depo_en * 0.22 + (shift * 0.5), depo_en * 0.68 - (shift * 0.5)],
-        y=[5.5, 5.5],
-        z=[0.4, 0.4],
-        mode="markers+text", text=["AMR-01", "AMR-02"],
-        name="Otonom AMR Sevkiyat Filosu",
-        marker=dict(size=7, color="#a855f7", symbol="circle")
+        x=amr_x0, y=amr_y0, z=amr_z0,
+        mode="markers", name="Otonom AMR Filosu (Hareketli)",
+        legendgroup="robots",
+        marker=dict(size=8, color="#a855f7", symbol="circle", line=dict(color="#ffffff", width=1.5))
     ))
 
-    # Kamera Açısı Ayarı
-    if kamera_acisi == "Üstten Yerleşim (Plan)":
-        eye_vec = dict(x=0.01, y=0.01, z=2.3)
-    elif kamera_acisi == "Koridor İçi Perspektif":
-        eye_vec = dict(x=0.2, y=-1.9, z=0.45)
+    idx_conv = len(fig_3d.data)
+    fig_3d.add_trace(go.Scatter3d(
+        x=conv_x0, y=conv_y0, z=conv_z0,
+        mode="markers", name="Konveyör Akış Paketleri",
+        legendgroup="robots",
+        marker=dict(size=6, color="#4ade80", symbol="square")
+    ))
+
+    idx_bot = len(fig_3d.data)
+    if tech_kod in ["ASRS-HB", "MINILOAD-KLT"]:
+        fig_3d.add_trace(go.Scatter3d(
+            x=bot_x0, y=bot_y0, z=bot_z0,
+            mode="lines", name=f"{secilen_teknoloji} Kulesi",
+            legendgroup="robots",
+            line=dict(color="#f43f5e", width=10)
+        ))
     else:
-        eye_vec = dict(x=1.45, y=-1.55, z=0.95)
+        fig_3d.add_trace(go.Scatter3d(
+            x=bot_x0, y=bot_y0, z=bot_z0,
+            mode="markers", name=f"{secilen_teknoloji} Robotları",
+            legendgroup="robots",
+            marker=dict(size=9, color="#f43f5e", symbol="diamond", line=dict(color="#ffffff", width=1.5))
+        ))
+
+    idx_load = len(fig_3d.data)
+    fig_3d.add_trace(go.Scatter3d(
+        x=load_x0, y=load_y0, z=load_z0,
+        mode="markers", name="Aktif Taşınan Yük / Kaldırıcı",
+        legendgroup="robots",
+        marker=dict(size=8, color="#fbbf24", symbol="square")
+    ))
+
+    # 24 Karelik Plotly Animasyon Çerçeveleri (Play / Pause)
+    frames = []
+    for f_idx in range(n_frames):
+        ax, ay, az, cx, cy, cz, bx, by, bz, lx, ly, lz = get_dynamic_positions(f_idx)
+        bot_frame = go.Scatter3d(x=bx, y=by, z=bz)
+        frames.append(go.Frame(
+            name=f"f{f_idx}",
+            data=[
+                go.Scatter3d(x=ax, y=ay, z=az),
+                go.Scatter3d(x=cx, y=cy, z=cz),
+                bot_frame,
+                go.Scatter3d(x=lx, y=ly, z=lz)
+            ],
+            traces=[idx_amr, idx_conv, idx_bot, idx_load]
+        ))
+    fig_3d.frames = frames
+
+    if kamera_acisi == "Üstten Tesis Planı (2D/3D)":
+        eye_vec = dict(x=0.01, y=0.01, z=2.35)
+    elif kamera_acisi == "Sevkiyat & Koridor İçi":
+        eye_vec = dict(x=0.15, y=-1.85, z=0.48)
+    else:
+        eye_vec = dict(x=1.42, y=-1.52, z=0.92)
 
     fig_3d.update_layout(
         template="plotly_dark",
-        height=600,
+        height=640,
+        paper_bgcolor="#0b1120",
         scene=dict(
-            xaxis_title="Depo Genişliği X (m)",
-            yaxis_title="Depo Uzunluğu Y (m)",
-            zaxis_title="Yükseklik Z (m)",
+            bgcolor="#0b1120",
+            xaxis=dict(title="Genişlik X (m)", gridcolor="#1e293b", zerolinecolor="#334155", showbackground=False),
+            yaxis=dict(title="Uzunluk Y (m)", gridcolor="#1e293b", zerolinecolor="#334155", showbackground=False),
+            zaxis=dict(title="Yükseklik Z (m)", gridcolor="#1e293b", zerolinecolor="#334155", showbackground=False),
             camera=dict(eye=eye_vec),
             aspectmode="manual",
             aspectratio=dict(x=1.2, y=1.65, z=0.62)
         ),
-        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0),
-        margin=dict(l=0, r=0, t=35, b=0)
+        legend=dict(
+            orientation="v",
+            yanchor="top", y=0.98,
+            xanchor="left", x=1.01,
+            bgcolor="rgba(15, 23, 42, 0.85)",
+            bordercolor="#334155",
+            borderwidth=1,
+            font=dict(size=11)
+        ),
+        updatemenus=[dict(
+            type="buttons",
+            showactive=True,
+            x=0.02, y=0.98,
+            xanchor="left", yanchor="top",
+            bgcolor="#1e293b",
+            bordercolor="#475569",
+            font=dict(color="#f8fafc"),
+            buttons=[
+                dict(
+                    label="▶️ Operasyonu Oynat",
+                    method="animate",
+                    args=[None, dict(frame=dict(duration=140, redraw=True), fromcurrent=True, mode="immediate", transition=dict(duration=0))]
+                ),
+                dict(
+                    label="⏸️ Duraklat",
+                    method="animate",
+                    args=[[None], dict(frame=dict(duration=0, redraw=False), mode="immediate", transition=dict(duration=0))]
+                )
+            ]
+        )],
+        margin=dict(l=0, r=10, t=15, b=0)
     )
     st.plotly_chart(fig_3d, use_container_width=True)
+
+    if auto_live:
+        time.sleep(0.35)
+        st.rerun()
 
 # --- TAB 4: ANAHTAR TESLİM MALİYET & ŞARJ BOM ---
 with tab4:
