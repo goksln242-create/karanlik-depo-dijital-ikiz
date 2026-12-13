@@ -53,7 +53,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # -----------------------------------------------------------------------------
-# 2. SOL KONSOL (PARAMETRE YÖNETİMİ & MILP AĞIRLIKLARI)
+# 2. SOL KONSOL (PARAMETRE YÖNETİMİ, OTOMATİK/MANUEL SEÇİM & MILP AĞIRLIKLARI)
 # -----------------------------------------------------------------------------
 with st.sidebar:
     st.header("⚙️ Tesis & Operasyon Konsolu")
@@ -61,6 +61,20 @@ with st.sidebar:
     kurulum_tipi = st.selectbox(
         "Kurulum Senaryosu",
         ["Greenfield (Sıfırdan Kurulum)", "Brownfield (Mevcut Depo Dönüşümü)"]
+    )
+    
+    st.subheader("🤖 Teknoloji Seçim Modu (MILP / Manuel)")
+    secim_modu = st.selectbox(
+        "Depo Sistemi Karar Yöntemi",
+        [
+            "🤖 Otomatik (MILP Optimizasyon Seçimi)",
+            "High-Bay AS/RS İstif Vinci",
+            "4-Yönlü Palet Mekik Sistemi",
+            "Çok Derinlikli Mekik (Multi-Deep Shuttle AS/RS)",
+            "Otonom AMR + Yüksek Yoğunluklu Mobil Raf",
+            "Miniload AS/RS (KLT Kutu İstif Vinci)",
+            "Küp Tabanlı Otomatik Depolama (Cube Storage)"
+        ]
     )
     
     st.subheader("📐 Fiziksel Depo Boyutları")
@@ -157,7 +171,6 @@ alan_m2 = depo_en * depo_boy
 std_df = df_sku[df_sku["Uzunluk_cm"] <= 300]
 uzun_sku_sayisi = int((df_sku["Uzunluk_cm"] > 300).sum())
 max_agirlik = float(std_df["Net_Agirlik_kg"].max()) if len(std_df) > 0 else 300.0
-ort_agirlik = float(std_df["Net_Agirlik_kg"].mean()) if len(std_df) > 0 else 150.0
 sku_sayisi_std = len(std_df)
 stok_derinlik_orani = float(std_df["Stok_Adedi"].sum() / max(sku_sayisi_std, 1))
 is_brownfield = 1 if "Brownfield" in kurulum_tipi else 0
@@ -342,6 +355,7 @@ def solve_warehouse_milp(enforce_budget=True):
     res = milp(c=obj_c, integrality=integrality, bounds=bounds, constraints=constraints)
     return res
 
+# MILP çözücü her durumda çalışır (Otomatik modda seçim yapar, Manuel modda Duyarlılık Analizi referansı üretir)
 milp_res = solve_warehouse_milp(enforce_budget=True)
 milp_mod_aciklama = "Optimal Çözüm (Tüm Fiziksel + Bütçe Kısıtları Sağlandı)"
 
@@ -350,12 +364,24 @@ if not milp_res.success:
     milp_mod_aciklama = "Bütçe Gevşetmeli Optimal Çözüm (Faz-1 / Faz-2 Yatırım Planı Aktif)"
 
 if milp_res.success:
-    secilen_idx = int(np.argmax(milp_res.x))
-    milp_obj_degeri = float(milp_res.fun)
+    milp_optimal_idx = int(np.argmax(milp_res.x))
+    milp_optimal_obj = float(milp_res.fun)
 else:
-    secilen_idx = 1
-    milp_obj_degeri = float(obj_c[secilen_idx])
+    milp_optimal_idx = 1
+    milp_optimal_obj = float(obj_c[milp_optimal_idx])
     milp_mod_aciklama = "Fiziksel Sınır Uyarısı — En Yakın Uygun Mimari Atandı"
+
+manuel_mod_aktif = not secim_modu.startswith("🤖")
+if manuel_mod_aktif:
+    secilen_idx = next((i for i, m in enumerate(mimariler) if m["ad"] == secim_modu), milp_optimal_idx)
+    milp_obj_degeri = float(obj_c[secilen_idx])
+    optimalite_farki = milp_obj_degeri - milp_optimal_obj
+    manuel_kisit_uyarilari = uygunluk_durumu[secilen_idx]
+else:
+    secilen_idx = milp_optimal_idx
+    milp_obj_degeri = milp_optimal_obj
+    optimalite_farki = 0.0
+    manuel_kisit_uyarilari = []
 
 secilen_mimari = mimariler[secilen_idx]
 secilen_teknoloji = secilen_mimari["ad"]
@@ -395,6 +421,8 @@ butce_farki = musteri_butcesi - toplam_capex
 # -----------------------------------------------------------------------------
 # 5. ÜST BAŞLIK & KPI ÖZET KARTLARI
 # -----------------------------------------------------------------------------
+mod_etiketi = f"🎛️ Manuel What-If Modu (MILP Önerisi: {mimariler[milp_optimal_idx]['kod']})" if manuel_mod_aktif else f"⚡ Çok Amaçlı MILP Çözücü (Z = {milp_obj_degeri:.3f})"
+
 st.markdown(f"""
 <div class="main-banner">
     <div class="main-title">🏭 Akıllı Karanlık Depo Karar Destek & 3B Dijital İkiz Platformu</div>
@@ -402,7 +430,7 @@ st.markdown(f"""
     <div>
         <span class="badge badge-green">🌱 Yeşil Depo & CO₂ Azaltımı</span>
         <span class="badge badge-blue">🏗️ {kurulum_tipi}</span>
-        <span class="badge badge-amber">⚡ Çok Amaçlı MILP Çözücü (Z = {milp_obj_degeri:.3f})</span>
+        <span class="badge badge-amber">{mod_etiketi}</span>
         <span class="badge badge-purple">🤖 7 Global AS/RS Mimarisi Aktif</span>
     </div>
 </div>
@@ -411,7 +439,7 @@ st.markdown(f"""
 kpi1, kpi2, kpi3, kpi4 = st.columns(4)
 with kpi1:
     st.metric(
-        label="MILP OPTİMAL DEPO TEKNOLOJİSİ",
+        label="MANUEL SEÇİLEN TEKNOLOJİ" if manuel_mod_aktif else "MILP OPTİMAL DEPO TEKNOLOJİSİ",
         value=secilen_teknoloji,
         delta=f"{hucre_kapasitesi} Raf Gözü | {secilen_mimari['cevrim_sn']:.0f} sn/çevrim"
     )
@@ -443,7 +471,7 @@ st.divider()
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "📊 1. Veri & Ürün Matrisi",
     "⚙️ 2. MILP Optimizasyon & 7 Mimari",
-    "🧊 3. ABC-Slotting 3B Dijital İkiz",
+    "🧊 3. 3B CAD Dijital İkiz & ABC-Slotting",
     "💰 4. Anahtar Teslim Maliyet & Şarj BOM",
     "🌱 5. Yeşil Depo (ESG), Kriz & NPV/ROI"
 ])
@@ -459,16 +487,32 @@ with tab1:
 
 # --- TAB 2: MILP OPTİMİZASYON & 7 MİMARİ ---
 with tab2:
-    st.success(
-        f"**SciPy MILP Çözücü Sonucu ({milp_mod_aciklama}):** "
-        f"Amaç Fonksiyonu $Z = {milp_obj_degeri:.3f}$ ile **{secilen_teknoloji}** ($y_{{{secilen_idx+1}}} = 1$) optimal seçildi. "
-        f"({secilen_mimari['uygunluk_notu']})"
-    )
+    if manuel_mod_aktif:
+        st.warning(
+            f"**🎛️ Manuel Duyarlılık (What-If) Analizi Aktif ($y_{{{secilen_idx+1}}} = 1$ sabitlendi):** "
+            f"Şu an **{secilen_teknoloji}** ($Z = {milp_obj_degeri:.3f}$) inceleniyor. "
+            f"SciPy MILP çözücüsünün bu tesis için önerdiği gerçek optimal teknoloji ise **{mimariler[milp_optimal_idx]['ad']}** ($Z^* = {milp_optimal_obj:.3f}$, Amaç Sapması: `{optimalite_farki:+.3f}`)."
+        )
+        if manuel_kisit_uyarilari:
+            st.error(f"**⚠️ Seçilen Mimari İçin Fiziksel / Finansal Kısıt Uyarısı:** {' | '.join(manuel_kisit_uyarilari)}")
+    else:
+        st.success(
+            f"**SciPy MILP Çözücü Sonucu ({milp_mod_aciklama}):** "
+            f"Amaç Fonksiyonu $Z = {milp_obj_degeri:.3f}$ ile **{secilen_teknoloji}** ($y_{{{secilen_idx+1}}} = 1$) optimal seçildi. "
+            f"({secilen_mimari['uygunluk_notu']})"
+        )
     
     st.subheader("🧮 7 Depo Sistem Modülü — MILP Karar Değişkenleri & Kısıt Değerlendirmesi")
     karsilastirma_rows = []
     for idx, m in enumerate(mimariler):
-        durum_ikon = "✅ SEÇİLDİ (y=1)" if idx == secilen_idx else ("⚪ Uygun Alternatif (y=0)" if len(uygunluk_durumu[idx]) == 0 else "❌ Elendi (y=0)")
+        if idx == secilen_idx and manuel_mod_aktif:
+            durum_ikon = "🎛️ MANUEL SEÇİLDİ (y=1)"
+        elif idx == milp_optimal_idx:
+            durum_ikon = "✅ MILP OPTİMAL (y*=1)"
+        elif len(uygunluk_durumu[idx]) == 0:
+            durum_ikon = "⚪ Uygun Alternatif (y=0)"
+        else:
+            durum_ikon = "❌ Elendi (y=0)"
         eleme_nedeni = "Tüm kısıtları sağlıyor" if len(uygunluk_durumu[idx]) == 0 else " | ".join(uygunluk_durumu[idx])
         karsilastirma_rows.append({
             "Modül": f"M{idx+1}",
@@ -549,77 +593,205 @@ with tab2:
             f"robotların frenleme enerjisini geri kazanarak toplam elektrik tüketiminizde **%{tasarruf_orani:.1f}** net tasarruf sağlıyoruz."
         )
 
-# --- TAB 3: ABC-SLOTTING 3B DİJİTAL İKİZ ---
+# --- TAB 3: GELİŞMİŞ 3B CAD DİJİTAL İKİZ & ABC-SLOTTING ---
 with tab3:
-    st.subheader(f"🧊 Sınıf Tabanlı Yerleştirme (ABC-Slotting) 3B Dijital İkizi — {secilen_teknoloji}")
-    st.caption("Endüstri mühendisliği Class-Based Storage kuralı: A (Hızlı) ürünler çıkış konveyörüne en yakın ön-alt gözlere, B (Orta) orta bölgeye, C (Yavaş) arka-üst gözlere atanmıştır.")
-    btn_col1, btn_col2, _ = st.columns([1.2, 1, 4])
-    run_sim = btn_col1.button("▶️ Canlı Operasyonu Başlat", type="primary")
-    btn_col2.button("⏹️ Durdur")
+    st.subheader(f"🧊 3B Endüstriyel Tesis Dijital İkizi & ABC-Slotting — {secilen_teknoloji}")
+    st.caption("Katı 3B raf blokları (Mesh3d), koridor hatları, seçilen teknolojiye özel otomasyon kuleleri/mekikleri, >300 cm Konsol Raf bölgesi ve sevkiyat kapıları.")
     
-    np.random.seed(10)
-    n_a, n_b, n_c = 115, 130, 85
-    x_a = np.random.randint(3, depo_en - 3, n_a)
-    y_a = np.random.randint(10, max(14, int(depo_boy * 0.38)), n_a)
-    z_a = np.random.randint(1, max(3, int(tavan_yukseklik * 0.45)), n_a)
+    ctrl1, ctrl2, ctrl3, _ = st.columns([1.2, 1.2, 1.2, 2.5])
+    run_sim = ctrl1.button("▶️ Canlı Operasyonu Başlat", type="primary")
+    show_shells = ctrl2.checkbox("3B Raf Bloklarını Göster", value=True)
+    kamera_acisi = ctrl3.selectbox("Kamera Açısı", ["İzometrik Genel Bakış", "Üstten Yerleşim (Plan)", "Koridor İçi Perspektif"])
 
-    x_b = np.random.randint(3, depo_en - 3, n_b)
-    y_b = np.random.randint(int(depo_boy * 0.35), max(int(depo_boy * 0.35) + 4, int(depo_boy * 0.72)), n_b)
-    z_b = np.random.randint(2, max(4, int(tavan_yukseklik * 0.75)), n_b)
-
-    x_c = np.random.randint(3, depo_en - 3, n_c)
-    y_c = np.random.randint(int(depo_boy * 0.68), max(int(depo_boy * 0.68) + 4, depo_boy - 4), n_c)
-    z_c = np.random.randint(max(2, int(tavan_yukseklik * 0.45)), max(4, tavan_yukseklik - 1), n_c)
+    def add_3d_box(fig, x0, x1, y0, y1, z0, z1, color, opacity=0.18, name=None, showlegend=False):
+        x = [x0, x1, x1, x0, x0, x1, x1, x0]
+        y = [y0, y0, y1, y1, y0, y0, y1, y1]
+        z = [z0, z0, z0, z0, z1, z1, z1, z1]
+        i = [7, 0, 0, 0, 4, 4, 6, 6, 4, 0, 3, 2]
+        j = [3, 4, 1, 2, 5, 6, 5, 2, 0, 1, 6, 3]
+        k = [0, 7, 2, 3, 6, 7, 1, 1, 5, 5, 7, 6]
+        fig.add_trace(go.Mesh3d(
+            x=x, y=y, z=z, i=i, j=j, k=k,
+            color=color, opacity=opacity, name=name,
+            showlegend=showlegend, hoverinfo="name"
+        ))
 
     fig_3d = go.Figure()
+
+    # 1. Endüstriyel Epoksi Zemin Plakası & Dış Sınır Çerçevesi
+    add_3d_box(fig_3d, 0, depo_en, 0, depo_boy, -0.3, 0.0, "#1e293b", opacity=0.75, name="Epoksi Zemin Plakası", showlegend=False)
+    fig_3d.add_trace(go.Scatter3d(
+        x=[0, depo_en, depo_en, 0, 0],
+        y=[0, 0, depo_boy, depo_boy, 0],
+        z=[0.05, 0.05, 0.05, 0.05, 0.05],
+        mode="lines", name="Tesis Dış Sınırı",
+        line=dict(color="#475569", width=4), showlegend=False
+    ))
+
+    # 2. Ana Depolama Bölgesi ve Sağ Kenarda 7. Modül (Konsol Raf >300 cm) Ayrımı
+    konsol_genislik = max(6.0, depo_en * 0.14)
+    ana_raf_bitis_x = depo_en - konsol_genislik - 2.0
+    raf_baslangic_y = 13.0
+    raf_bitis_y = depo_boy - 4.0
+    raf_yukseklik = max(6.0, tavan_yukseklik - 1.5)
+
+    # Koridor ve Raf Bloklarını Oluştur
+    n_blok = 4 if tech_kod != "CUBE-STORAGE" else 2
+    toplam_blok_alani = ana_raf_bitis_x - 3.0
+    koridor_bosluk = 1.6 if tech_kod in ["ASRS-HB", "4W-SHUTTLE", "MINILOAD-KLT"] else 1.0
+    blok_en = (toplam_blok_alani - (n_blok - 1) * koridor_bosluk) / n_blok
+
+    np.random.seed(14)
+    a_x, a_y, a_z = [], [], []
+    b_x, b_y, b_z = [], [], []
+    c_x, c_y, c_z = [], [], []
+
+    y_sinir_ab = raf_baslangic_y + (raf_bitis_y - raf_baslangic_y) * 0.36
+    y_sinir_bc = raf_baslangic_y + (raf_bitis_y - raf_baslangic_y) * 0.70
+
+    for b_idx in range(n_blok):
+        bx0 = 3.0 + b_idx * (blok_en + koridor_bosluk)
+        bx1 = bx0 + blok_en
+        
+        if show_shells:
+            # A Bölgesi Raf Gövdesi (Ön - Hızlı)
+            add_3d_box(fig_3d, bx0, bx1, raf_baslangic_y, y_sinir_ab, 0.5, raf_yukseklik, "#f97316", opacity=0.14,
+                       name="A-Zonu Raf Blokları (Hızlı Erişim)", showlegend=(b_idx == 0))
+            # B Bölgesi Raf Gövdesi (Orta)
+            add_3d_box(fig_3d, bx0, bx1, y_sinir_ab + 0.4, y_sinir_bc, 0.5, raf_yukseklik, "#38bdf8", opacity=0.12,
+                       name="B-Zonu Raf Blokları (Orta Hız)", showlegend=(b_idx == 0))
+            # C Bölgesi Raf Gövdesi (Arka - Yavaş)
+            add_3d_box(fig_3d, bx0, bx1, y_sinir_bc + 0.4, raf_bitis_y, 0.5, raf_yukseklik, "#64748b", opacity=0.14,
+                       name="C-Zonu Raf Blokları (Yavaş / Derin Stok)", showlegend=(b_idx == 0))
+
+        # Blokların içine ABC-Slotting palet/kutu hücrelerini yerleştir
+        n_cell_per_block = 34
+        for _ in range(n_cell_per_block):
+            cx = np.random.uniform(bx0 + 0.4, bx1 - 0.4)
+            cy = np.random.uniform(raf_baslangic_y + 0.6, y_sinir_ab - 0.5)
+            cz = np.random.uniform(1.0, raf_yukseklik * 0.55)
+            a_x.append(cx); a_y.append(cy); a_z.append(cz)
+
+            cx2 = np.random.uniform(bx0 + 0.4, bx1 - 0.4)
+            cy2 = np.random.uniform(y_sinir_ab + 0.6, y_sinir_bc - 0.5)
+            cz2 = np.random.uniform(1.5, raf_yukseklik * 0.85)
+            b_x.append(cx2); b_y.append(cy2); b_z.append(cz2)
+
+            cx3 = np.random.uniform(bx0 + 0.4, bx1 - 0.4)
+            cy3 = np.random.uniform(y_sinir_bc + 0.6, raf_bitis_y - 0.6)
+            cz3 = np.random.uniform(raf_yukseklik * 0.35, raf_yukseklik - 0.5)
+            c_x.append(cx3); c_y.append(cy3); c_z.append(cz3)
+
+    # 3. 7. Modül: Sağ Kenarda >300 cm Konsol Raf (Cantilever) Bölgesi
+    kx0 = depo_en - konsol_genislik - 0.8
+    kx1 = depo_en - 0.8
+    if show_shells:
+        add_3d_box(fig_3d, kx0, kx1, raf_baslangic_y, raf_bitis_y, 0.4, min(raf_yukseklik * 0.75, 11.0), "#eab308", opacity=0.22,
+                   name="7. Modül: Konsol Raf (>300 cm Uzun Yük)", showlegend=True)
+    # Uzun boru/profil temsili çizgileri
+    for kz in [2.0, 4.5, 7.0]:
+        if kz < raf_yukseklik * 0.75:
+            fig_3d.add_trace(go.Scatter3d(
+                x=[(kx0+kx1)/2, (kx0+kx1)/2],
+                y=[raf_baslangic_y + 2, raf_bitis_y - 2],
+                z=[kz, kz],
+                mode="lines", line=dict(color="#facc15", width=6),
+                name=">300 cm Uzun Profil Stokları", showlegend=(kz == 2.0)
+            ))
+
+    # 4. ABC-Slotting Hücre Noktaları (Küp görünümü)
     for cls_name, x_arr, y_arr, z_arr, color_hex in [
-        ("A (Hızlı — Ön/Alt Slotting)", x_a, y_a, z_a, "#f97316"),
-        ("B (Orta — Orta Bölge)", x_b, y_b, z_b, "#38bdf8"),
-        ("C (Yavaş — Arka/Üst Bölge)", x_c, y_c, z_c, "#64748b")
+        ("A Sınıfı Palet/KLT (Ön-Alt Slotting)", a_x, a_y, a_z, "#f97316"),
+        ("B Sınıfı Palet/KLT (Orta Bölge)", b_x, b_y, b_z, "#38bdf8"),
+        ("C Sınıfı Palet/KLT (Arka-Üst Bölge)", c_x, c_y, c_z, "#94a3b8")
     ]:
         fig_3d.add_trace(go.Scatter3d(
             x=x_arr, y=y_arr, z=z_arr,
             mode="markers",
             name=cls_name,
-            marker=dict(size=4.5, color=color_hex, symbol="square", opacity=0.85)
+            marker=dict(size=4.2, color=color_hex, symbol="square", opacity=0.92)
         ))
-        
+
+    # 5. Ana Konveyör Hattı, Sevkiyat Kapıları (Dock) ve Lityum-İyon Şarj İstasyonları
     fig_3d.add_trace(go.Scatter3d(
-        x=[2, depo_en-2], y=[8, 8], z=[0.5, 0.5],
-        mode="lines", name="Ana Çıkış & KLT Konveyör Hattı",
-        line=dict(color="#22c55e", width=6)
+        x=[2.0, depo_en - 2.0], y=[9.5, 9.5], z=[0.6, 0.6],
+        mode="lines", name="Ana Çıkış & Sıralama Konveyör Hattı",
+        line=dict(color="#22c55e", width=8)
     ))
+    # Sevkiyat Yükleme Kapıları (Ön Cephe Y=1.5)
+    for d_idx, dx in enumerate([depo_en * 0.25, depo_en * 0.50, depo_en * 0.75]):
+        add_3d_box(fig_3d, dx - 1.8, dx + 1.8, 0.2, 2.2, 0.1, 3.8, "#10b981", opacity=0.55,
+                   name="Sevkiyat & Mal Kabul Kapıları (Dock)", showlegend=(d_idx == 0))
+
+    # Lityum-İyon Fırsat Şarj İstasyonları (Sol Ön Köşe)
+    add_3d_box(fig_3d, 1.0, 4.5, 2.5, 7.5, 0.1, 2.6, "#ec4899", opacity=0.50,
+               name="Lityum-İyon Fırsat Şarj İstasyonu", showlegend=True)
+
+    # 6. Seçilen Teknolojiye Özel Hareketli Otomasyon Ekipmanları (Vinç Kulesi / Mekik / AMR)
+    shift = 12.0 if run_sim else 0.0
+    if tech_kod in ["ASRS-HB", "MINILOAD-KLT"]:
+        # Koridor içinde dikey istif vinci kulesi
+        crane_x = 3.0 + blok_en + koridor_bosluk / 2
+        crane_y = raf_baslangic_y + 12.0 + shift
+        fig_3d.add_trace(go.Scatter3d(
+            x=[crane_x, crane_x], y=[crane_y, crane_y], z=[0.4, raf_yukseklik],
+            mode="lines+markers+text", text=["", f"{tech_kod} İstif Vinci"],
+            name=f"{secilen_teknoloji} Kulesi",
+            line=dict(color="#f43f5e", width=9),
+            marker=dict(size=6, color="#f43f5e")
+        ))
+    elif tech_kod == "CUBE-STORAGE":
+        # Izgara üstünde çalışan küp robotları
+        fig_3d.add_trace(go.Scatter3d(
+            x=[depo_en * 0.25, depo_en * 0.45, depo_en * 0.60],
+            y=[raf_baslangic_y + 8 + shift, raf_baslangic_y + 22 - shift, raf_baslangic_y + 15 + shift],
+            z=[raf_yukseklik + 0.4, raf_yukseklik + 0.4, raf_yukseklik + 0.4],
+            mode="markers+text", text=["CubeBot-1", "CubeBot-2", "CubeBot-3"],
+            name="Üst Izgara Küp Robotları",
+            marker=dict(size=8, color="#f43f5e", symbol="diamond")
+        ))
+    else:
+        # 4-Yönlü Mekik / Multi-Deep Mekik Üniteleri
+        fig_3d.add_trace(go.Scatter3d(
+            x=[3.0 + blok_en * 0.5, 3.0 + blok_en * 2.5 + koridor_bosluk * 2],
+            y=[raf_baslangic_y + 10 + shift, raf_baslangic_y + 28 - shift],
+            z=[3.5, 7.5],
+            mode="markers+text", text=[f"{tech_kod} #1", f"{tech_kod} #2"],
+            name=f"{secilen_teknoloji} Robotları",
+            marker=dict(size=8, color="#f43f5e", symbol="diamond")
+        ))
+
+    # Ön sevkiyat koridorunda çalışan Otonom AMR Filosu
     fig_3d.add_trace(go.Scatter3d(
-        x=[depo_en/2, depo_en/2], y=[8, depo_boy-4], z=[0.8, 0.8],
-        mode="lines", name="Otomasyon / AMR Transfer Koridoru",
-        line=dict(color="#eab308", width=5)
-    ))
-    
-    shuttle_offset = 10 if run_sim else 0
-    fig_3d.add_trace(go.Scatter3d(
-        x=[depo_en*0.35, depo_en*0.65], y=[22 + shuttle_offset, 44 - shuttle_offset], z=[4, 8],
-        mode="markers+text", text=[f"{tech_kod} #1", f"{tech_kod} #2"],
-        name=f"{secilen_teknoloji} Üniteleri",
-        marker=dict(size=8, color="#ec4899", symbol="diamond")
-    ))
-    fig_3d.add_trace(go.Scatter3d(
-        x=[depo_en*0.25, depo_en*0.75], y=[4, 4], z=[0.5, 0.5],
+        x=[depo_en * 0.22 + (shift * 0.5), depo_en * 0.68 - (shift * 0.5)],
+        y=[5.5, 5.5],
+        z=[0.4, 0.4],
         mode="markers+text", text=["AMR-01", "AMR-02"],
-        name="Otonom AMR Sevkiyat Aracı",
+        name="Otonom AMR Sevkiyat Filosu",
         marker=dict(size=7, color="#a855f7", symbol="circle")
     ))
-    
+
+    # Kamera Açısı Ayarı
+    if kamera_acisi == "Üstten Yerleşim (Plan)":
+        eye_vec = dict(x=0.01, y=0.01, z=2.3)
+    elif kamera_acisi == "Koridor İçi Perspektif":
+        eye_vec = dict(x=0.2, y=-1.9, z=0.45)
+    else:
+        eye_vec = dict(x=1.45, y=-1.55, z=0.95)
+
     fig_3d.update_layout(
         template="plotly_dark",
-        height=540,
+        height=600,
         scene=dict(
-            xaxis_title="Koridor / Genişlik X (m)",
+            xaxis_title="Depo Genişliği X (m)",
             yaxis_title="Depo Uzunluğu Y (m)",
-            zaxis_title="Raf Yüksekliği Z (m)",
+            zaxis_title="Yükseklik Z (m)",
+            camera=dict(eye=eye_vec),
             aspectmode="manual",
-            aspectratio=dict(x=1.2, y=1.6, z=0.65)
+            aspectratio=dict(x=1.2, y=1.65, z=0.62)
         ),
-        margin=dict(l=0, r=0, t=10, b=0)
+        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0),
+        margin=dict(l=0, r=0, t=35, b=0)
     )
     st.plotly_chart(fig_3d, use_container_width=True)
 
