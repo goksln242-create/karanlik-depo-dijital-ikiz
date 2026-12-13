@@ -644,6 +644,14 @@ df_bom = secilen_mimari["df_bom"]
 toplam_capex = secilen_mimari["capex"]
 butce_farki = musteri_butcesi - toplam_capex
 
+# Karanlık depo insansız çekirdek + minimum destek personeli (FTE — 16 saat / 2 vardiya)
+ekipman_bakim_fte = max(1, int(np.ceil(secilen_mimari["ekipman_adet"] / 4.0)))
+operasyon_gozetim_fte = 2 if karanlik_mod else 3
+sevkiyat_istisna_fte = max(1, int(np.ceil(gunluk_siparis_hedefi / 1400.0)))
+karanlik_depo_fte = ekipman_bakim_fte + operasyon_gozetim_fte + sevkiyat_istisna_fte
+klasik_depo_fte = max(karanlik_depo_fte + 8, int(round(gunluk_siparis_hedefi / 75.0)) + karanlik_depo_fte)
+tasarruf_personel = max(1, klasik_depo_fte - karanlik_depo_fte)
+
 # Gerçekçi konvansiyonel depo baz tüketimi (Aydınlatma + Konvansiyonel Forklift/İklimlendirme)
 konvansiyonel_gunluk_kwh = (alan_m2 * 0.022 * 16.0) + (gunluk_siparis_hedefi * 0.28) + 210.0
 secilen_gunluk_kwh = secilen_mimari["net_gunluk_enerji_kwh"]
@@ -762,6 +770,12 @@ with tab2:
             f"{secilen_mimari['koridor_sayisi']} Koridor, {secilen_mimari['ekipman_adet']} Ünite) optimal seçildi."
         )
     
+    st.info(
+        f"👥 **Gerekli Minimum Çalışan Sayısı (Karanlık Depo — 16 Saat / 2 Vardiya):** Toplam **{karanlik_depo_fte} FTE** "
+        f"(Sistem gözetimi/WMS: **{operasyon_gozetim_fte} FTE**, ekipman bakım: **{ekipman_bakim_fte} FTE**, "
+        f"sevkiyat/istisna koordinasyonu: **{sevkiyat_istisna_fte} FTE**) — Klasik operasyona göre **{tasarruf_personel} FTE** net azaltım."
+    )
+
     st.subheader("🧮 7 Depo Sistem Modülü — Dinamik Boyutlandırma & MILP Karar Tablosu")
     karsilastirma_rows = []
     for idx, m in enumerate(mimariler):
@@ -1342,15 +1356,6 @@ with tab5:
     with col_roi:
         st.subheader(f"📈 Mühendislik Ekonomisi: OPEX, NPV & ROI — {kurulum_tipi}")
         
-        # Karanlık depo insansız çekirdek + minimum destek personeli (FTE — 16 saat / 2 vardiya)
-        # Kontrol/WMS, teknik bakım ve sevkiyat/istisna koordinasyonu için gereken minimum insan gücü
-        ekipman_bakim_fte = max(1, int(np.ceil(secilen_mimari["ekipman_adet"] / 4.0)))
-        operasyon_gozetim_fte = 2 if karanlik_mod else 3
-        sevkiyat_istisna_fte = max(1, int(np.ceil(gunluk_siparis_hedefi / 1400.0)))
-        karanlik_depo_fte = ekipman_bakim_fte + operasyon_gozetim_fte + sevkiyat_istisna_fte
-        
-        klasik_depo_fte = max(karanlik_depo_fte + 8, int(round(gunluk_siparis_hedefi / 75.0)) + karanlik_depo_fte)
-        tasarruf_personel = max(1, klasik_depo_fte - karanlik_depo_fte)
         iscilik_tasarrufu = int(tasarruf_personel * 31000)
         hacim_verimlilik_kazanci = int(gunluk_siparis_hedefi * 280 * 0.34)
         enerji_kazanci_eur = int(yillik_kwh_tasarruf * 0.16)
