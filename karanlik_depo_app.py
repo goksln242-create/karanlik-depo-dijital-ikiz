@@ -203,30 +203,13 @@ with st.sidebar:
     karanlik_mod = st.checkbox("Tam Karanlık Depo Modu (0 Lux Aydınlatma)", value=True)
     rejeneratif_mod = st.checkbox("Rejeneratif Frenleme & Enerji Geri Kazanımı", value=True)
     
-    st.divider()
-    uploaded_file = st.file_uploader("📂 Özel SKU Veri Seti Yükle (.xlsx / .csv)", type=["xlsx", "csv"], key="sidebar_uploader")
     if st.session_state.raw_sku_input is not None:
-        if st.button("🗑️ Aktif Veriyi Temizle & Başa Dön", use_container_width=True):
+        st.divider()
+        if st.button("🗑️ Aktif Veriyi Değiştir / Başa Dön", use_container_width=True):
             st.session_state.raw_sku_input = None
             st.session_state.veri_kaynagi_etiketi = ""
             st.session_state.last_uploaded_sig = None
             st.rerun()
-
-# Sidebar üzerinden yeni bir Excel/CSV yüklendiyse yakala
-if uploaded_file is not None:
-    sig = f"{uploaded_file.name}_{uploaded_file.size}"
-    if sig != st.session_state.last_uploaded_sig:
-        try:
-            if uploaded_file.name.endswith(".csv"):
-                df_up = pd.read_csv(uploaded_file)
-            else:
-                df_up = pd.read_excel(uploaded_file)
-            _ = process_and_classify_sku_df(df_up)  # Doğrulama testi
-            st.session_state.raw_sku_input = df_up
-            st.session_state.veri_kaynagi_etiketi = f"Yüklenen Dosya: {uploaded_file.name}"
-            st.session_state.last_uploaded_sig = sig
-        except Exception as e:
-            st.sidebar.error(f"Dosya okuma hatası: {e}")
 
 # -----------------------------------------------------------------------------
 # 4. ÜST BANNER
@@ -270,7 +253,6 @@ if st.session_state.raw_sku_input is None:
             except Exception as exc:
                 st.error(f"Yüklenen dosya doğrulanamadı: {exc}")
 
-        # Boş / Örnek Şablon İndirme
         blank_excel = io.BytesIO()
         with pd.ExcelWriter(blank_excel, engine="openpyxl") as writer:
             get_blank_template_df().to_excel(writer, index=False, sheet_name="SKU_Veri_Sablonu")
@@ -812,25 +794,33 @@ with tab2:
     ozet_col1, ozet_col2 = st.columns(2)
     with ozet_col1:
         st.info(
-            f"**1. Bina Yüksekliğinden Maksimum Alan Kazancı**\n\n"
+            f"**1. Bina Yüksekliğinden Maksimum Alan Kazancı**
+
+"
             f"Depo tavan yüksekliğiniz (**{tavan_yukseklik} m**) ve taban alanınız (**{alan_m2:,} m²**) için seçilen **{secilen_teknoloji}**, "
             f"**{secilen_mimari['koridor_sayisi']} koridor ve {secilen_mimari['raf_kat_sayisi']} kat** dikey yerleşimle "
             f"toplam **{hucre_kapasitesi:,} depolama gözü** oluşturur."
         )
         st.info(
-            f"**2. Standart Dışı Uzun Ürünlere Özel Çözüm**\n\n"
+            f"**2. Standart Dışı Uzun Ürünlere Özel Çözüm**
+
+"
             f"Portföyünüzdeki 3 metreden uzun (**{uzun_sku_sayisi} çeşit**) özel ürünlerin ana otomasyon "
             f"hattını kilitlememesi için, bu ürünleri ayrı bir **Konsol Raf (Cantilever)** bölgesinde güvenle depolayıp yönetiyoruz."
         )
 
     with ozet_col2:
         st.success(
-            f"**3. Yüksek Hız ve Ağır Yük Dengesi**\n\n"
+            f"**3. Yüksek Hız ve Ağır Yük Dengesi**
+
+"
             f"Günlük yüksek sevkiyat hızınıza (**{gunluk_siparis_hedefi:,} ünite/gün**) ve ağır yük yapınıza (**{max_agirlik:.1f} kg'a kadar**) "
             f"uygun olarak boyutlandırılan **{secilen_mimari['ekipman_adet']} adet ana ünite**, günlük **{sistem_gunluk_kapasitesi:,} ünite** kapasiteyle darboğazı önler."
         )
         st.success(
-            f"**4. Faturada Doğrudan Elektrik Tasarrufu**\n\n"
+            f"**4. Faturada Doğrudan Elektrik Tasarrufu**
+
+"
             f"Karanlık depo (insansız) çalışma prensibiyle aydınlatma giderlerini sıfırlıyor, "
             f"robotların frenleme enerjisini geri kazanarak toplam elektrik tüketiminizde **%{tasarruf_orani:.1f}** net tasarruf sağlıyoruz."
         )
